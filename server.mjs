@@ -1,0 +1,40 @@
+import { WebSocketServer } from "ws";
+import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
+import { Room } from "./game/room.mjs";
+export function listen(port) {
+  const rooms = new Map();
+  const http = createServer((req, res) => res.end("Rush 237 OK"));
+  const wss = new WebSocketServer({ server: http, maxPayload: 1024 });
+  wss.on("connection", (ws, req) => {
+    const code = req.url.split("/")[1];
+    if (
+      !/^[A-Z0-9]{6}$/.test(code) ||
+      (process.env.GAME_ORIGIN &&
+        req.headers.origin !== process.env.GAME_ORIGIN)
+    )
+      return ws.close();
+    ws.id = randomUUID();
+    ws.alive = true;
+    ws.on("pong", () => (ws.alive = true));
+    ws.on("error", () => ws.terminate());
+    let room = rooms.get(code) || new Room();
+    rooms.set(code, room);
+    ws.on("message", (data) => room.message(ws, data.toString()));
+    ws.on("close", () => {
+      room.leave(ws.id);
+      if (!room.members.size && rooms.get(code) === room) rooms.delete(code);
+    });
+  });
+  setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!ws.alive) ws.terminate();
+      else {
+        ws.alive = false;
+        ws.ping();
+      }
+    }
+  }, 25000).unref();
+  http.listen(port, () => console.log("Rush 237 • WebSocket", port));
+}
+if (!process.env.RUSH_DEV) listen(process.env.PORT || 8787);

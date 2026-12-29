@@ -1,0 +1,26 @@
+{
+  "name": "rush237",
+  "version": "2.0.0",
+  "description": "Rush 237 — Course et combat 3D",
+  "scripts": {
+    "test": "node --test",
+    "dev": "node dev.mjs",
+    "build": "next build",
+    "start": "next start",
+    "server": "node server.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@fontsource/barlow": "^6.0.1",
+    "@fontsource/barlow-condensed": "^6.0.1",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.180.0",
+    "ws": "^8.23.4"
+  },
+  "private": true
+}
