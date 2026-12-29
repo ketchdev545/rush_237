@@ -5,6 +5,6 @@ export default class Party {
     this.game.message(sender, message);
   }
   onClose(sender) {
-    this.game.leave(sender.id);
+    this.game.drop(sender.id);
   }
 }

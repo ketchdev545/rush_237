@@ -1,51 +1,85 @@
 # RUSH 237
 
-Jeu de course arcade 3D Next.js et Three.js, sans compte joueur et sans base de données. Le pseudo, la peinture et les records solo sont conservés dans le navigateur. Les salons vivent en mémoire.
+Jeu de course et de combat 3D à Kribi, Douala et Yaoundé. Next.js et Three.js, sans compte joueur ni base de données. Le pseudo, la peinture, les réglages, les records et les médailles sont conservés dans le navigateur. Les salons vivent en mémoire.
 
-## Démarrage sous Windows, macOS ou Linux
+## Démarrage
 
-Le rendu exige WebGL 2 avec accélération graphique. Sur téléphone, joue de préférence en paysage. Utilise Node.js 22 ou 24 avec npm. Décompresse le ZIP puis ouvre le dossier qui contient package.json dans VS Code. Dans le terminal, exécute ces deux commandes.
+Il faut Node.js 22 ou 24. Décompresse le ZIP, ouvre le dossier qui contient `package.json` dans VS Code, puis dans le terminal :
 
 ```sh
 npm install
 npm run dev
 ```
 
-Ouvre http://localhost:3000. Le terminal indique le port réel si le port 3000 est occupé. Le serveur des salons écoute sur le port 8787. Aucun fichier .env requis. Ctrl+C arrête le jeu.
+Ouvre http://localhost:3000. Le serveur des salons écoute sur le port 8787. Aucun fichier `.env` n’est requis. Ctrl+C arrête le jeu.
 
-Pour vérifier le multijoueur, ouvre un deuxième navigateur en navigation privée. Dans le premier, sélectionne Multijoueur, choisis un mode et crée un salon. Dans le second, entre son code de six caractères, puis clique sur Rejoindre. L’hôte donne le départ. Le circuit et le mode de l’hôte s’appliquent à tous.
+Navigateurs : WebGL 2 et requêtes de conteneur CSS, soit Chrome 105, Safari 16 (iOS 16) ou Firefox 110 au minimum.
 
-Sur le même Wi-Fi, utilise l’adresse IPv4 du PC à la place de localhost sur le téléphone. Autorise si nécessaire Node.js sur ton réseau privé pour les deux ports. Un lien localhost ne permet pas de jouer via Internet.
+### Tester sur ton téléphone
 
-## Pilotage
+Sur le même Wi-Fi, lance `npm run dev` puis ouvre `http://ADRESSE-IPv4-DU-PC:3000` sur le téléphone. Autorise Node.js sur ton réseau privé pour les ports 3000 et 8787 si Windows le demande.
 
-- Accélération automatique. Maintiens les flèches gauche et droite ou Q/D (A/D aussi). Freine avec flèche bas ou S. Espace ou Maj gauche active le nitro. Échap met en pause en solo. Sur mobile, maintiens les boutons tactiles.
-- Le bouton de son active le moteur. Le jeu démarre en silence.
-- Sprint de deux tours de 1,6 km avec 35 secondes pour terminer après la première arrivée. À zéro de résistance, la voiture repart au ralenti. En survie la vitesse augmente et les éliminations sont définitives.
-- Freine avant les épingles et braque pendant le freinage pour déraper et recharger le nitro. Les glissières ralentissent la voiture. Les chocs latéraux déportent les adversaires et un choc arrière transfère de la vitesse.
-- Évite les rochers, barricades, pneus mobiles et flaques d’huile. Les trois circuits ont des tracés différents. La carte montre la position de chaque voiture. Les obstacles et pouvoirs changent à chaque départ.
-- Le serveur calcule la course en ligne. En solo, cinq adversaires automatiques roulent avec toi et utilisent les mêmes pouvoirs.
+Le plein écran et le verrouillage en paysage demandent une page en HTTPS. En HTTP local, c’est la rotation par CSS qui prend le relais : teste donc aussi la version en ligne.
 
-## Pouvoirs
+## Paysage forcé
 
-Traverse une balise pour remplir une case libre. Au maximum trois pouvoirs, doublons autorisés. Les balises peuvent être ramassées par chaque voiture. Presse 1, 2 ou 3 (rangée supérieure ou pavé numérique) ou touche directement une case. Les cases restantes se décalent vers la gauche après utilisation. Le délai entre deux activations est de 0,45 seconde.
+- Le jeu est toujours affiché en paysage. Si le téléphone est tenu en portrait, toute la scène pivote d’un quart de tour (`app/style.css`, bloc `orientation: portrait`).
+- Sur Android, « Prendre le départ » passe en plus en plein écran et verrouille l’orientation (`immerse()` dans `game/client.mjs`).
+- Safari sur iPhone ne permet ni l’un ni l’autre : la rotation CSS suffit. Ajouté à l’écran d’accueil, le jeu s’ouvre sans barre d’adresse.
+
+## Commandes
+
+| Action | Téléphone | Clavier |
+|---|---|---|
+| Tourner | ‹ sous le pouce gauche, › sous le pouce droit | ← → ou Q/D (A/D) |
+| Freiner | Frein, à côté de ‹ | ↓ ou S |
+| Déraper | ‹ et › ensemble : la voiture garde le premier côté pressé | Frein en tournant |
+| Nitro | Nitro, à côté de › | Espace ou Maj gauche |
+| Pouvoirs | Toucher une case au centre | 1, 2, 3 |
+| Pause (solo) | Bouton en haut à droite | Échap |
+
+L’accélération est automatique. Le doigt peut glisser d’une commande à l’autre sans être levé. Presser le nitro dans la dernière demi-seconde avant GO donne un départ canon ; le tenir plus tôt fait patiner.
+
+## Règles
+
+- **Sprint** : deux tours de 1,6 km. Une voiture détruite repart au ralenti après réparation. Les retardataires ont 35 secondes après la première arrivée.
+- **Survie** : la vitesse augmente, les dégâts sont définitifs, le dernier en piste gagne.
+- **Difficulté** en solo : Facile, Normal, Difficile. Réglages dans `levels`, en haut de `game/race.mjs`.
+- **Chocs** : les dégâts dépendent de la violence et de l’angle. Un contact décalé fait pivoter la voiture. La tôle se plie, les débris volent, une voiture abîmée fume puis brûle.
+- **Obstacles** : barrières, piles de pneus et cônes sont projetés ; les rochers arrêtent net ; les flaques d’huile font glisser ; les nids-de-poule secouent, sauf si on les prend entre les roues.
+- **Aspiration** : rouler juste derrière un rival donne de la vitesse.
 
 | Pouvoir | Effet |
 |---|---|
-| Fusée | Poursuit le premier concurrent devant toi à moins de 135 m. Un impact inflige 24 points de dégâts. |
-| Mine | Laisse un piège actif 16 secondes, pour 24 points de dégâts. |
-| Onde | Repousse les adversaires à moins de 23 m et inflige 18 points de dégâts. |
-| Bouclier | Neutralise les dégâts pendant 4 secondes. Les contacts physiques restent actifs. |
-| Turbo | Fournit 2,6 secondes de poussée sans utiliser la jauge de nitro. |
+| Fusée | Poursuit le premier concurrent devant toi à moins de 135 m. |
+| Mine | Laisse un piège actif 16 secondes. |
+| Onde | Repousse les adversaires à moins de 23 m. |
+| Bouclier | Neutralise les dégâts pendant 4 secondes. |
+| Turbo | 2,6 secondes de poussée sans utiliser la jauge. |
+
+## Organisation du code
+
+| Fichier | Rôle |
+|---|---|
+| `game/track.mjs` | Tracé et géométrie des circuits |
+| `game/physics.mjs` | Conduite, adhérence, chocs, glissières, obstacles |
+| `game/race.mjs` | Règles, pouvoirs, dégâts, adversaires, difficulté |
+| `game/client.mjs` | Boucle du navigateur, commandes, records, vibrations |
+| `game/online.mjs`, `net.mjs`, `room.mjs` | Connexion, format des messages, salons |
+| `game/draw.mjs` | Caméra, objets, qualité adaptative |
+| `game/car.mjs`, `effects.mjs`, `scenery.mjs` | Voiture, effets, décors des trois villes |
+| `game/art.mjs`, `kit.mjs`, `icons.mjs` | Textures, assemblage de géométrie, icônes |
+| `game/audio.mjs` | Sons et musiques synthétisés, sans fichier audio |
+| `components/` | Interface React |
 
 ## Mise en ligne
 
-Importe sur Vercel le dépôt contenant le projet, avec package.json à la racine. Garde le preset Next.js et la commande de compilation npm run build. Le solo fonctionne directement. Pour le jeu entre amis, choisis un seul des deux serveurs ci-dessous. Le client WebSocket ajoute automatiquement /CODE à l’adresse fournie. N’ajoute pas le code dans la variable.
+Importe le dépôt sur Vercel avec `package.json` à la racine et garde le preset Next.js. Le solo fonctionne directement. Pour le jeu entre amis, choisis un des deux serveurs ci-dessous. Le client ajoute lui-même `/CODE` à l’adresse.
 
-### Option A — Serveur Node.js sur ton VPS
+### Option A : serveur Node.js sur ton VPS
 
-1. Copie ce dossier sur ton VPS, installe les dépendances avec npm ci et lance npm run server. Ce processus ne lance pas Next.js. Garde une seule instance en fonctionnement avec ton gestionnaire de processus. Le port par défaut est 8787, modifiable via PORT. Pour restreindre les clients web, définis GAME_ORIGIN sur l’origine exacte de ton jeu, par exemple https://mon-jeu.vercel.app sans barre finale.
-2. Relie un sous-domaine avec certificat TLS à ce port. Si tu utilises Nginx, voici le bloc à placer dans le serveur HTTPS dédié au jeu.
+1. Copie ce dossier sur le VPS, lance `npm ci` puis `npm run server` avec ton gestionnaire de processus, en une seule instance. Port 8787 par défaut, modifiable avec `PORT`. Pour n’accepter que ton site, définis `GAME_ORIGIN`, par exemple `https://mon-jeu.vercel.app` sans barre finale.
+2. Relie un sous-domaine avec certificat TLS à ce port. Bloc Nginx :
 
 ```nginx
 location / {
@@ -58,22 +92,29 @@ location / {
 }
 ```
 
-3. Sur Vercel, dans Settings → Environment Variables, ajoute NEXT_PUBLIC_GAME_URL avec la valeur wss://jeu.exemple.com en remplaçant le domaine. Redéploie le projet après chaque changement de cette variable.
+3. Sur Vercel, dans Settings → Environment Variables, ajoute `NEXT_PUBLIC_GAME_URL` avec `wss://jeu.exemple.com`. Redéploie après chaque changement.
 
-### Option B — PartyKit, sans VPS personnel
+Mets à jour le site et le serveur ensemble : le format des messages a changé avec la version 3.
 
-Un adaptateur séparé est fourni dans party.mjs. Cette option nécessite un compte auprès du fournisseur. Vérifie ses conditions et quotas. Depuis le dossier du jeu, choisis un nom de projet unique dans partykit.json puis exécute les commandes suivantes.
+### Option B : PartyKit, sans VPS
 
 ```sh
 npx partykit@0.0.115 login
 npx partykit@0.0.115 deploy
 ```
 
-À partir du domaine obtenu, ajoute sur Vercel la variable NEXT_PUBLIC_GAME_URL avec une adresse de la forme wss://nom-du-projet.compte.partykit.dev/party (conserve /party). Redéploie ensuite Next.js. Cet adaptateur n’a pas été vérifié sur un compte distant.
+Choisis d’abord un nom unique dans `partykit.json`. Ajoute ensuite sur Vercel `NEXT_PUBLIC_GAME_URL` avec `wss://nom-du-projet.compte.partykit.dev/party`. Cet adaptateur n’a pas été vérifié sur un compte distant.
+
+## Multijoueur
+
+- Le serveur calcule la course. Chaque navigateur prédit les voitures avec la même physique, pour que la direction réponde sans attendre le réseau.
+- Après une coupure, le joueur a 20 secondes pour revenir : la voiture roule seule en attendant et le navigateur se reconnecte de lui-même.
+- L’hôte peut changer de circuit et de mode dans le salon entre deux courses.
 
 ## Vérifications et limites
 
-- npm test lance les tests du moteur et des salons. npm run build compile Next.js. npm start sert la version compilée. Pour tester la production localement, renseigne NEXT_PUBLIC_GAME_URL=ws://localhost:8787 dans .env.local avant la compilation et lance npm run server dans un autre terminal.
-- Le serveur local n’est pas lancé par Vercel. Le partage de mémoire entre instances Vercel n’est pas garanti. Le service de salons séparé évite cette dépendance.
-- Une déconnexion retire le joueur de la course. Le premier pilote restant devient hôte. Un salon vide est effacé. Un redémarrage du serveur interrompt les parties. Pas de reprise en cours, de classement global ni de comptes.
-- Projet prévu pour des parties privées entre amis. Avant une ouverture à grande échelle, prévoir des limites de connexions et des tests de charge. Les codes servent à rejoindre les salons et ne constituent pas une authentification.
+- `npm test` lance les tests du moteur, des messages et des salons. `npm run build` compile, `npm start` sert la version compilée.
+- Pour tester la production en local, mets `NEXT_PUBLIC_GAME_URL=ws://localhost:8787` dans `.env.local` avant la compilation et lance `npm run server` dans un autre terminal.
+- Un redémarrage du serveur interrompt les parties. Pas de classement global ni de comptes.
+- Prévu pour des parties privées entre amis. Avant une ouverture à grande échelle, prévois des tests de charge. Les codes de salon ne sont pas une authentification.
+- Les records des versions précédentes ne sont pas repris : la physique a changé.
