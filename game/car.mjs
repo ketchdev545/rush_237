@@ -1,4 +1,4 @@
-// Modèle de voiture : carrosserie déformable, roues mobiles, feux.
+// Six voitures : carrosserie déformable, roues mobiles, feux.
 // Repère du modèle : +x à droite, −z vers l’avant.
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -70,16 +70,69 @@ function shell(rows, steps = 3) {
   return g;
 }
 
-let shared;
-function parts() {
-  if (shared) return shared;
-  const body = [],
-    glass = [],
-    trim = [],
-    lamps = [],
-    tail = [];
+// Outils de modelage communs. Chaque modèle remplit cinq groupes de pièces.
+function bench() {
+  const set = { body: [], glass: [], trim: [], lamps: [], tail: [] };
   const cube = (list, hex, x, y, z, w, h, d, rx, ry, rz) =>
     list.push(part(new T.BoxGeometry(w, h, d), hex, x, y, z, rx, ry, rz));
+  const pair = (side, list, hex, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0) =>
+    cube(list, hex, x * side, y, z, w, h, d, rx, ry * side, rz * side);
+  const both = (...a) => [-1, 1].forEach((side) => pair(side, ...a));
+  const rod = (list, hex, a, b, r) => {
+    // Tube tendu entre deux points.
+    const v = new T.Vector3(...b).sub(new T.Vector3(...a)),
+      g = new T.CylinderGeometry(r, r, v.length(), 7),
+      q = new T.Quaternion().setFromUnitVectors(
+        new T.Vector3(0, 1, 0),
+        v.clone().normalize(),
+      ),
+      e = new T.Euler().setFromQuaternion(q);
+    list.push(
+      part(
+        g,
+        hex,
+        (a[0] + b[0]) / 2,
+        (a[1] + b[1]) / 2,
+        (a[2] + b[2]) / 2,
+        e.x,
+        e.y,
+        e.z,
+      ),
+    );
+  };
+  const hull = (list, rows, steps) =>
+    list.push(part(shell(rows, steps), "#ffffff"));
+  const pipes = (z, y, xs) => {
+    for (const x of xs)
+      set.trim.push(
+        part(
+          new T.CylinderGeometry(0.075, 0.075, 0.14, 12),
+          ALLOY,
+          x,
+          y,
+          z,
+          Math.PI / 2,
+        ),
+        part(
+          new T.CylinderGeometry(0.055, 0.055, 0.14, 12),
+          "#050507",
+          x,
+          y,
+          z + 0.03,
+          Math.PI / 2,
+        ),
+      );
+  };
+  return { ...set, set, cube, pair, both, rod, hull, pipes };
+}
+const PLATE = (b, y, z) => {
+  b.cube(b.lamps, "#e9ebf2", 0, y, z, 0.46, 0.126, 0.02);
+  b.cube(b.lamps, "#15182a", 0, y, z + 0.011, 0.36, 0.05, 0.004);
+};
+
+// Panthère : coupé sportif.
+function coupe(b) {
+  const { body, glass, trim, lamps, tail, cube, pair } = b;
   body.push(
     part(
       shell([
@@ -155,8 +208,7 @@ function parts() {
     cube(trim, CARBON, i * 0.138, 0.198, 2.234, 0.024, 0.166, 0.3);
   cube(tail, "#ffffff", 0, 0.66, 2.207, 1.78, 0.045, 0.02);
   for (const side of [-1, 1]) {
-    const p = (list, hex, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0) =>
-      cube(list, hex, x * side, y, z, w, h, d, rx, ry * side, rz);
+    const p = (...a) => pair(side, ...a);
     p(trim, CARBON, 0.525, 0.95, 1.92, 0.048, 0.29, 0.16, 0.23);
     p(trim, CARBON, 1.076, 1.09, 1.96, 0.04, 0.2, 0.38);
     p(body, "#ffffff", 0.796, 1.018, 1.08, 0.125, 0.095, 0.978, 0.426);
@@ -208,93 +260,519 @@ function parts() {
         ),
       );
     }
-    for (const z of [-1.451, 1.439]) {
-      trim.push(
-        part(
-          new T.TorusGeometry(0.432, 0.036, 5, 18, Math.PI),
-          CARBON,
-          side * 1.05,
-          0.36,
-          z,
-          0,
-          Math.PI / 2,
-        ),
-        part(
-          new T.CylinderGeometry(0.415, 0.415, 0.1, 18),
-          "#030306",
-          side * 0.96,
-          0.386,
-          z,
-          0,
-          0,
-          Math.PI / 2,
-        ),
-      );
-    }
   }
-  // Roue : pneu, jante à rayons, disque et étrier.
-  const wheel = [
+}
+
+// Taxi 237 : berline à bande damier et lumineux de toit.
+function taxi(b) {
+  const { body, glass, trim, lamps, tail, cube, both, hull, pipes } = b;
+  hull(body, [
+    [-2.2, 0.82, 0.32, 0.62, 0.66],
+    [-2.05, 0.93, 0.24, 0.74, 0.73],
+    [-1.3, 0.97, 0.22, 0.84, 0.88],
+    [-0.75, 0.96, 0.22, 0.88, 0.92],
+    [0.2, 0.96, 0.2, 0.9, 0.93],
+    [1.35, 0.97, 0.22, 0.9, 0.94],
+    [2.05, 0.93, 0.26, 0.87, 0.9],
+    [2.2, 0.84, 0.36, 0.8, 0.82],
+  ]);
+  hull(
+    glass,
+    [
+      [-1.0, 0.8, 0.84, 0.9, 0.92],
+      [-0.32, 0.73, 0.86, 1.34, 1.38],
+      [0.72, 0.73, 0.86, 1.36, 1.4],
+      [1.36, 0.8, 0.86, 0.95, 0.98],
+    ],
+    2,
+  );
+  hull(
+    body,
+    [
+      [-0.38, 0.71, 1.32, 1.37, 1.42],
+      [0.15, 0.73, 1.34, 1.41, 1.46],
+      [0.78, 0.71, 1.32, 1.38, 1.42],
+    ],
+    2,
+  );
+  both(body, "#ffffff", 0.765, 1.12, -0.66, 0.06, 0.07, 0.9, -0.62);
+  both(body, "#ffffff", 0.755, 1.1, 0.2, 0.05, 0.5, 0.09);
+  both(body, "#ffffff", 0.765, 1.14, 1.08, 0.08, 0.09, 0.84, 0.62);
+  // Bande damier.
+  for (let n = 0; n < 16; n++)
+    for (const row of [0, 1])
+      both(
+        trim,
+        (n + row) % 2 ? "#f6f3e6" : "#101116",
+        0.968,
+        0.6 + row * 0.1,
+        -1.0 + n * 0.13,
+        0.02,
+        0.1,
+        0.13,
+      );
+  cube(lamps, "#ffe27a", 0, 1.56, 0.12, 0.72, 0.2, 0.26);
+  cube(trim, "#101116", 0, 1.455, 0.12, 0.82, 0.05, 0.34);
+  cube(lamps, "#15182a", 0, 1.56, 0.255, 0.5, 0.09, 0.01);
+  for (const z of [-2.2, 2.18])
+    cube(trim, "#8d93a0", 0, 0.38, z, 1.72, 0.18, 0.16);
+  cube(trim, CARBON, 0, 0.57, -2.2, 0.9, 0.16, 0.06);
+  cube(trim, CARBON, 0, 0.2, 0, 1.84, 0.12, 4);
+  both(lamps, "#fff3d0", 0.64, 0.6, -2.17, 0.34, 0.17, 0.08);
+  both(lamps, "#ffa53a", 0.86, 0.6, -2.08, 0.1, 0.15, 0.1);
+  both(tail, "#ffffff", 0.68, 0.66, 2.19, 0.34, 0.17, 0.05);
+  both(trim, ALLOY, 0.965, 0.8, -0.1, 0.03, 0.035, 0.2);
+  both(trim, ALLOY, 0.965, 0.8, 0.82, 0.03, 0.035, 0.2);
+  both(body, "#ffffff", 0.98, 0.98, -0.62, 0.2, 0.12, 0.13);
+  PLATE(b, 0.6, 2.21);
+  pipes(2.24, 0.24, [0.6]);
+}
+
+// Lion : 4x4 haut sur roues, galerie et roue de secours.
+function lion(b) {
+  const { body, glass, trim, lamps, tail, cube, both, rod, hull, pipes } = b;
+  hull(body, [
+    [-2.2, 0.9, 0.52, 0.98, 1.02],
+    [-2.02, 0.97, 0.46, 1.1, 1.1],
+    [-1.2, 0.99, 0.44, 1.14, 1.18],
+    [-0.75, 0.99, 0.43, 1.16, 1.2],
+    [0.9, 0.99, 0.43, 1.16, 1.2],
+    [2.0, 0.99, 0.46, 1.14, 1.18],
+    [2.16, 0.95, 0.52, 1.08, 1.12],
+  ]);
+  hull(
+    glass,
+    [
+      [-0.92, 0.86, 1.1, 1.16, 1.2],
+      [-0.5, 0.84, 1.14, 1.66, 1.7],
+      [1.9, 0.84, 1.14, 1.66, 1.7],
+      [2.08, 0.86, 1.12, 1.2, 1.24],
+    ],
+    2,
+  );
+  hull(
+    body,
+    [
+      [-0.56, 0.84, 1.64, 1.7, 1.75],
+      [0.6, 0.86, 1.65, 1.73, 1.78],
+      [1.96, 0.84, 1.64, 1.7, 1.75],
+    ],
+    2,
+  );
+  for (const z of [-0.42, 0.42, 1.24, 1.9])
+    both(body, "#ffffff", 0.86, 1.42, z, 0.05, 0.56, 0.11);
+  // Galerie de toit et rampe de phares.
+  both(trim, CARBON, 0.72, 1.92, 0.7, 0.05, 0.05, 2.5);
+  for (let n = 0; n < 6; n++)
+    cube(trim, CARBON, 0, 1.9, -0.45 + n * 0.46, 1.44, 0.04, 0.06);
+  cube(trim, CARBON, 0, 1.93, -0.62, 1.3, 0.14, 0.1);
+  for (let n = 0; n < 4; n++)
+    cube(lamps, "#fff6d8", -0.48 + n * 0.32, 1.93, -0.68, 0.24, 0.1, 0.03);
+  cube(trim, "#a8602a", 0.2, 2.06, 1.0, 0.8, 0.3, 0.7);
+  cube(trim, "#3f6f4a", -0.42, 2.04, 1.25, 0.34, 0.26, 0.5);
+  // Pare-buffle, élargisseurs, marchepieds.
+  for (const y of [0.62, 0.92])
+    rod(trim, ALLOY, [-0.72, y, -2.36], [0.72, y, -2.36], 0.045);
+  both(trim, ALLOY, 0.5, 0.76, -2.36, 0.07, 0.62, 0.07);
+  cube(trim, CARBON, 0, 0.82, -2.19, 1.05, 0.26, 0.06);
+  for (const z of [-2.18, 2.14]) cube(trim, CARBON, 0, 0.5, z, 1.9, 0.24, 0.2);
+  for (const z of [-1.42, 1.42])
+    both(trim, CARBON, 1.0, 1.0, z, 0.12, 0.12, 1.12);
+  both(trim, CARBON, 1.02, 0.42, 0, 0.18, 0.07, 1.7);
+  both(lamps, "#eaffff", 0.7, 0.84, -2.19, 0.3, 0.24, 0.05);
+  both(tail, "#ffffff", 0.86, 0.94, 2.17, 0.16, 0.36, 0.05);
+  trim.push(
     part(
-      new T.CylinderGeometry(0.388, 0.388, 0.3, 26),
+      new T.CylinderGeometry(0.42, 0.42, 0.24, 20),
       RUBBER,
       0,
-      0,
-      0,
-      0,
-      0,
+      1.02,
+      2.28,
       Math.PI / 2,
     ),
     part(
-      new T.CylinderGeometry(0.3, 0.3, 0.02, 24),
+      new T.CylinderGeometry(0.2, 0.2, 0.26, 14),
       ALLOY,
-      0.151,
       0,
-      0,
-      0,
-      0,
+      1.02,
+      2.29,
       Math.PI / 2,
     ),
+  );
+  both(body, "#ffffff", 1.02, 1.28, -0.62, 0.2, 0.2, 0.12);
+  PLATE(b, 0.52, 2.25);
+  pipes(2.24, 0.4, [-0.62]);
+}
+
+// Flèche : prototype d’endurance, très bas.
+function arrow(b) {
+  const { body, glass, trim, lamps, tail, cube, both, hull, pipes } = b;
+  hull(
+    body,
+    [
+      [-2.3, 0.72, 0.15, 0.27, 0.3],
+      [-2.0, 1.0, 0.13, 0.46, 0.4],
+      [-1.45, 1.04, 0.13, 0.7, 0.5],
+      [-0.95, 0.96, 0.13, 0.5, 0.52],
+      [-0.1, 0.9, 0.13, 0.46, 0.58],
+      [0.8, 0.98, 0.13, 0.6, 0.66],
+      [1.42, 1.05, 0.14, 0.78, 0.68],
+      [2.0, 1.0, 0.2, 0.7, 0.66],
+      [2.24, 0.9, 0.32, 0.58, 0.58],
+    ],
+    4,
+  );
+  hull(
+    glass,
+    [
+      [-0.85, 0.42, 0.5, 0.54, 0.57],
+      [-0.35, 0.5, 0.5, 0.84, 0.95],
+      [0.3, 0.47, 0.52, 0.88, 1.02],
+      [0.85, 0.34, 0.58, 0.8, 0.9],
+    ],
+    3,
+  );
+  hull(
+    body,
+    [
+      [0.25, 0.33, 0.6, 0.94, 1.06],
+      [0.8, 0.28, 0.6, 0.86, 0.96],
+      [1.9, 0.14, 0.6, 0.7, 0.74],
+    ],
+    2,
+  );
+  cube(body, "#ffffff", 0, 0.98, 1.35, 0.045, 0.52, 1.5, 0.06);
+  cube(trim, CARBON, 0, 0.11, -2.3, 2.06, 0.03, 0.36);
+  cube(trim, CARBON, 0, 0.12, 0, 1.9, 0.08, 4.2);
+  cube(trim, CARBON, 0, 1.18, 2.02, 2.08, 0.04, 0.36, -0.16);
+  cube(trim, CARBON, 0, 1.28, 2.2, 2.08, 0.03, 0.16, -0.4);
+  both(trim, CARBON, 1.04, 1.12, 2.06, 0.035, 0.44, 0.5);
+  both(trim, CARBON, 0.4, 0.92, 2.02, 0.04, 0.5, 0.22);
+  both(trim, CARBON, 0.72, 0.52, 0.42, 0.34, 0.16, 0.5);
+  both(lamps, "#f0ffff", 0.78, 0.45, -1.98, 0.26, 0.05, 0.16, 0.2, -0.35);
+  both(lamps, "#8fe6ff", 0.84, 0.36, -2.02, 0.2, 0.03, 0.12, 0.2, -0.35);
+  both(tail, "#ffffff", 0.76, 0.6, 2.22, 0.3, 0.05, 0.03);
+  cube(tail, "#ffffff", 0, 0.4, 2.3, 0.1, 0.16, 0.04);
+  for (let n = -4; n <= 4; n++)
+    cube(trim, CARBON, n * 0.17, 0.24, 2.18, 0.02, 0.2, 0.36);
+  both(lamps, "#f6f6fb", 0.99, 0.4, -0.35, 0.02, 0.26, 0.4);
+  PLATE(b, 0.47, 2.26);
+  pipes(2.2, 0.62, [-0.1, 0.1]);
+}
+
+// Clando : minibus chargé jusqu’au toit.
+function clando(b) {
+  const { body, glass, trim, lamps, tail, cube, both, rod, hull, pipes } = b;
+  hull(body, [
+    [-2.2, 0.88, 0.4, 0.9, 1.0],
+    [-2.06, 0.96, 0.33, 1.08, 1.14],
+    [-1.5, 0.98, 0.3, 1.18, 1.22],
+    [2.08, 0.98, 0.3, 1.18, 1.22],
+    [2.18, 0.94, 0.38, 1.1, 1.14],
+  ]);
+  hull(
+    glass,
+    [
+      [-1.86, 0.88, 1.12, 1.2, 1.24],
+      [-1.42, 0.89, 1.18, 1.84, 1.88],
+      [1.98, 0.89, 1.18, 1.84, 1.88],
+      [2.12, 0.89, 1.16, 1.24, 1.28],
+    ],
+    2,
+  );
+  hull(
+    body,
+    [
+      [-1.5, 0.9, 1.8, 1.9, 1.96],
+      [0.3, 0.92, 1.82, 1.94, 2.0],
+      [2.06, 0.9, 1.8, 1.9, 1.96],
+    ],
+    2,
+  );
+  for (const z of [-1.3, -0.52, 0.28, 1.08, 1.94])
+    both(body, "#ffffff", 0.905, 1.52, z, 0.06, 0.74, 0.11);
+  // Bandes aux couleurs du pays.
+  for (const [n, hex] of ["#1c9a4b", "#d8262f", "#ffcf2e"].entries())
+    both(trim, hex, 0.985, 0.94 - n * 0.085, 0.2, 0.02, 0.08, 3.7);
+  // Bagages arrimés.
+  both(trim, ALLOY, 0.78, 2.1, 0.4, 0.04, 0.04, 2.9);
+  for (const [x, z, w, h, d, hex] of [
+    [-0.36, -0.5, 0.8, 0.34, 0.7, "#a8602a"],
+    [0.44, -0.42, 0.6, 0.44, 0.6, "#2f7fa8"],
+    [0.1, 0.34, 1.2, 0.3, 0.6, "#c9b48a"],
+    [-0.4, 1.02, 0.62, 0.5, 0.62, "#c8443a"],
+    [0.36, 1.12, 0.7, 0.36, 0.74, "#3f6f4a"],
+  ])
+    cube(trim, hex, x, 2.02 + h / 2, z, w, h, d, 0, x * 0.2, 0);
+  for (const x of [-0.3, 0.05])
+    trim.push(
+      part(
+        new T.CylinderGeometry(0.13, 0.15, 0.4, 10),
+        "#ffcf2e",
+        x,
+        2.2,
+        1.66,
+      ),
+    );
+  for (const x of [0.42, 0.72])
+    rod(trim, ALLOY, [x, 0.7, 2.22], [x, 1.98, 2.18], 0.025);
+  for (let n = 0; n < 5; n++)
+    cube(trim, ALLOY, 0.57, 0.8 + n * 0.26, 2.22, 0.3, 0.03, 0.03);
+  for (const z of [-2.2, 2.17])
+    cube(trim, "#7d828f", 0, 0.42, z, 1.86, 0.2, 0.16);
+  cube(trim, CARBON, 0, 0.76, -2.2, 0.96, 0.2, 0.05);
+  both(lamps, "#fff3d0", 0.68, 0.76, -2.17, 0.26, 0.24, 0.07);
+  both(tail, "#ffffff", 0.84, 0.86, 2.19, 0.15, 0.32, 0.05);
+  both(trim, CARBON, 1.04, 1.36, -1.62, 0.16, 0.34, 0.1);
+  PLATE(b, 0.62, 2.2);
+  pipes(2.24, 0.28, [-0.6]);
+}
+
+// Baroudeur : buggy à arceaux, pilote apparent.
+function buggy(b) {
+  const { body, glass, trim, lamps, tail, cube, both, rod, hull, pipes } = b;
+  hull(body, [
+    [-2.05, 0.42, 0.46, 0.66, 0.7],
+    [-1.5, 0.56, 0.4, 0.82, 0.86],
+    [-0.8, 0.68, 0.36, 0.92, 0.92],
+    [-0.3, 0.72, 0.34, 0.74, 0.74],
+    [0.9, 0.72, 0.34, 0.74, 0.74],
+    [1.5, 0.6, 0.4, 0.94, 0.98],
+  ]);
+  cube(glass, "#ffffff", 0, 1.18, -0.62, 1.16, 0.46, 0.03, -0.5);
+  // Arceaux.
+  const tube = (a, c, r = 0.042) => {
+    rod(trim, "#dfe4ee", a, c, r);
+    rod(trim, "#dfe4ee", [-a[0], a[1], a[2]], [-c[0], c[1], c[2]], r);
+  };
+  tube([0.66, 0.86, -0.86], [0.56, 1.56, -0.2]);
+  tube([0.56, 1.56, -0.2], [0.56, 1.6, 0.86]);
+  tube([0.56, 1.6, 0.86], [0.66, 0.6, 1.0]);
+  tube([0.56, 1.6, 0.86], [0.5, 0.86, 1.86]);
+  tube([0.5, 0.86, 1.86], [0.6, 0.5, 1.2]);
+  tube([0.44, 0.62, -2.0], [0.4, 0.42, -2.34]);
+  for (const [y, z] of [
+    [1.56, -0.2],
+    [1.6, 0.86],
+    [0.86, 1.86],
+  ])
+    rod(trim, "#dfe4ee", [-0.56, y, z], [0.56, y, z], 0.042);
+  rod(trim, "#dfe4ee", [-0.4, 0.42, -2.34], [0.4, 0.42, -2.34], 0.05);
+  cube(body, "#ffffff", 0, 1.63, 0.33, 1.06, 0.035, 0.98);
+  // Moteur, bras de suspension, amortisseurs.
+  cube(trim, "#3a3d48", 0, 0.78, 1.72, 0.62, 0.42, 0.5);
+  for (let n = 0; n < 4; n++)
+    cube(trim, ALLOY, 0, 0.66 + n * 0.09, 1.98, 0.66, 0.03, 0.06);
+  for (const z of [-1.45, 1.45]) {
+    tube([0.4, 0.5, z - 0.2], [0.86, 0.48, z], 0.035);
+    tube([0.4, 0.5, z + 0.2], [0.86, 0.48, z], 0.035);
+    both(trim, "#e2362a", 0.62, 0.78, z, 0.09, 0.5, 0.09, 0, 0, 0.5);
+    both(body, "#ffffff", 0.96, 1.04, z, 0.34, 0.045, 0.86);
+  }
+  // Pilote.
+  cube(trim, "#15161f", -0.3, 0.86, 0.62, 0.5, 0.72, 0.14, -0.15);
+  cube(trim, "#15161f", 0.3, 0.86, 0.62, 0.5, 0.72, 0.14, -0.15);
+  cube(trim, "#d8262f", -0.3, 0.96, 0.4, 0.44, 0.5, 0.28);
+  trim.push(
+    part(new T.IcosahedronGeometry(0.19, 2), "#f4f1e6", -0.3, 1.36, 0.36),
     part(
-      new T.CylinderGeometry(0.272, 0.272, 0.02, 24),
-      DARK,
-      0.157,
-      0,
-      0,
-      0,
-      0,
-      Math.PI / 2,
+      new T.TorusGeometry(0.17, 0.025, 6, 16),
+      CARBON,
+      -0.3,
+      0.98,
+      -0.16,
+      -0.5,
     ),
-    part(
-      new T.CylinderGeometry(0.066, 0.066, 0.05, 12),
-      ALLOY,
-      0.175,
-      0,
-      0,
-      0,
-      0,
-      Math.PI / 2,
-    ),
-  ];
+  );
+  cube(trim, "#10141c", -0.3, 1.37, 0.2, 0.28, 0.1, 0.1);
+  // Phares longue portée.
+  for (const x of [-0.42, -0.14, 0.14, 0.42]) {
+    trim.push(
+      part(
+        new T.CylinderGeometry(0.11, 0.09, 0.1, 12),
+        CARBON,
+        x,
+        1.74,
+        -0.22,
+        Math.PI / 2,
+      ),
+    );
+    lamps.push(
+      part(
+        new T.CylinderGeometry(0.09, 0.09, 0.02, 12),
+        "#fff6d8",
+        x,
+        1.74,
+        -0.28,
+        Math.PI / 2,
+      ),
+    );
+  }
+  both(lamps, "#fff6d8", 0.34, 0.72, -2.02, 0.2, 0.14, 0.06);
+  both(tail, "#ffffff", 0.5, 0.92, 1.92, 0.18, 0.1, 0.06);
+  cube(trim, CARBON, 0, 0.36, 0, 1.3, 0.07, 3);
+  PLATE(b, 0.56, 2.02);
+  pipes(2.0, 1.1, [-0.28, 0.28]);
+}
+
+// Forme, rayon et position des roues : [rayon, largeur, écart, avant, arrière].
+const catalog = [
+  {
+    make: coupe,
+    wheel: [0.388, 0.3, 0.94, -1.451, 1.439],
+    arch: true,
+    exhaust: [0.78, 0.3],
+  },
+  {
+    make: taxi,
+    wheel: [0.36, 0.24, 0.87, -1.38, 1.36],
+    arch: true,
+    exhaust: [0.6, 0.24],
+  },
+  {
+    make: lion,
+    wheel: [0.47, 0.32, 0.95, -1.42, 1.42],
+    arch: true,
+    exhaust: [0.62, 0.4],
+  },
+  {
+    make: arrow,
+    wheel: [0.37, 0.34, 0.93, -1.46, 1.44],
+    arch: false,
+    exhaust: [0.1, 0.62],
+  },
+  {
+    make: clando,
+    wheel: [0.39, 0.26, 0.88, -1.4, 1.38],
+    arch: true,
+    exhaust: [0.6, 0.28],
+  },
+  {
+    make: buggy,
+    wheel: [0.5, 0.36, 0.96, -1.45, 1.45],
+    arch: false,
+    exhaust: [0.28, 1.1],
+  },
+];
+
+const ready = [];
+function parts(kind) {
+  if (ready[kind]) return ready[kind];
+  const { make, wheel: spec, arch } = catalog[kind],
+    [radius, width, span, front, rear] = spec,
+    b = bench();
+  make(b);
+  for (const z of [front, rear])
+    for (const side of [-1, 1]) {
+      if (arch)
+        b.trim.push(
+          part(
+            new T.TorusGeometry(radius * 1.11, 0.036, 5, 18, Math.PI),
+            CARBON,
+            side * (span + 0.11),
+            radius - 0.02,
+            z,
+            0,
+            Math.PI / 2,
+          ),
+        );
+      if (kind !== 5)
+        b.trim.push(
+          part(
+            new T.CylinderGeometry(radius * 1.07, radius * 1.07, 0.1, 18),
+            "#030306",
+            side * (span + 0.02),
+            radius,
+            z,
+            0,
+            0,
+            Math.PI / 2,
+          ),
+        );
+    }
+  // Roue : pneu, jante à rayons et moyeu.
+  const half = width / 2,
+    wheel = [
+      part(
+        new T.CylinderGeometry(radius, radius, width, 26),
+        RUBBER,
+        0,
+        0,
+        0,
+        0,
+        0,
+        Math.PI / 2,
+      ),
+      part(
+        new T.CylinderGeometry(radius * 0.77, radius * 0.77, 0.02, 24),
+        ALLOY,
+        half + 0.001,
+        0,
+        0,
+        0,
+        0,
+        Math.PI / 2,
+      ),
+      part(
+        new T.CylinderGeometry(radius * 0.7, radius * 0.7, 0.02, 24),
+        DARK,
+        half + 0.007,
+        0,
+        0,
+        0,
+        0,
+        Math.PI / 2,
+      ),
+      part(
+        new T.CylinderGeometry(radius * 0.17, radius * 0.17, 0.05, 12),
+        ALLOY,
+        half + 0.025,
+        0,
+        0,
+        0,
+        0,
+        Math.PI / 2,
+      ),
+    ];
   for (let j = 0; j < 5; j++)
-    for (const k of [-0.13, 0.13]) {
+    for (const k of kind === 2 || kind === 5 ? [0] : [-0.13, 0.13]) {
       const a = (j * Math.PI * 2) / 5 + k;
       wheel.push(
         part(
-          new T.BoxGeometry(0.03, 0.24, 0.036),
+          new T.BoxGeometry(0.03, radius * 0.62, k ? 0.036 : 0.11),
           ALLOY,
-          0.176,
-          0.165 * Math.cos(a),
-          0.165 * Math.sin(a),
+          half + 0.026,
+          radius * 0.425 * Math.cos(a),
+          radius * 0.425 * Math.sin(a),
           a,
         ),
       );
     }
-  shared = Object.fromEntries(
-    Object.entries({ body, glass, trim, lamps, tail, wheel }).map(
-      ([k, list]) => [k, mergeGeometries(list)],
+  // Crampons des pneus tout-terrain.
+  if (kind === 2 || kind === 5)
+    for (let j = 0; j < 18; j++) {
+      const a = (j * Math.PI) / 9;
+      wheel.push(
+        part(
+          new T.BoxGeometry(width, 0.05, 0.08),
+          RUBBER,
+          0,
+          radius * Math.cos(a),
+          radius * Math.sin(a),
+          a,
+        ),
+      );
+    }
+  return (ready[kind] = {
+    spec,
+    exhaust: catalog[kind].exhaust,
+    ...Object.fromEntries(
+      Object.entries({ ...b.set, wheel }).map(([k, list]) => [
+        k,
+        mergeGeometries(list),
+      ]),
     ),
-  );
-  return shared;
+  });
 }
 
 // Ombre portée sous la voiture : rectangle aux bords fondus.
@@ -336,9 +814,13 @@ const hash = (x, y, z) => {
 };
 
 export class Car {
-  constructor(index, flare) {
-    const g = parts(),
+  constructor(index, kind, flare) {
+    const g = parts(kind),
       f = finishes();
+    this.kind = kind;
+    this.exhaust = g.exhaust;
+    const [radius, , span, front, rear] = g.spec;
+    this.radius = radius;
     this.group = new T.Group();
     this.frame = new T.Group(); // caisse suspendue : roulis, tangage, sursauts
     this.group.add(this.frame);
@@ -367,13 +849,27 @@ export class Car {
     mesh(this.frame, g.lamps, f.lamps);
     mesh(this.frame, g.tail, this.tail);
     this.wheels = [];
-    for (const z of [-1.451, 1.439])
+    for (const z of [front, rear])
       for (const side of [-1, 1]) {
-        const w = mesh(this.group, g.wheel, f.trim, side * 0.94, 0.386, z);
-        w.rotation.order = "YXZ";
+        const w = mesh(this.group, g.wheel, f.trim, side * span, radius, z);
+        w.rotation.order = "ZYX";
         w.userData = { side, front: z < 0 };
         this.wheels.push(w);
       }
+    // Coussins de lumière du mode spatial, sous chaque roue couchée.
+    this.pads = this.wheels.map((w) =>
+      halo(
+        this.group,
+        flare,
+        "#6fd8ff",
+        w.position.x,
+        0.12,
+        w.position.z,
+        1.7,
+        0.9,
+        0.95,
+      ),
+    );
     this.glow = halo(this.frame, flare, "#ff1739", 0, 0.62, 2.28, 3.1, 0.7);
     const flat = (color, w, h, z, opacity, blending, y, map = flare) => {
       const m = mesh(
@@ -413,7 +909,8 @@ export class Car {
   }
 
   // Suspension : ressorts amortis excités par les accélérations et les chocs.
-  update(c, dt) {
+  // hover : dans l’espace, les roues se couchent et la voiture flotte.
+  update(c, dt, now = 0, hover = false) {
     const last = this.last ?? { v: c.v, dx: c.dx },
       push = dt > 0 ? (c.v - last.v) / dt : 0,
       sway = dt > 0 ? (c.dx - last.dx) / dt : 0;
@@ -433,16 +930,25 @@ export class Car {
       this.lift += this.liftSpeed * h;
     }
     this.frame.rotation.set(clamp(this.pitch, 0.16), 0, clamp(this.roll, 0.2));
+    const float = hover ? 0.24 + Math.sin(now * 0.0024 + c.color) * 0.05 : 0;
     this.frame.position.y =
-      Math.max(-0.07, clamp(this.lift, 0.5)) + Math.sin(c.z * 1.7) * 0.004;
+      Math.max(-0.07, clamp(this.lift, 0.5)) +
+      Math.sin(c.z * 1.7) * 0.004 +
+      float;
     // Une voiture bousculée décolle un peu de la route.
     const air = Math.max(0, this.lift - 0.06);
-    this.turned -= (c.v / 0.388) * dt * (c.brake && c.v < 26 ? 0.35 : 1);
+    this.turned -= (c.v / this.radius) * dt * (c.brake && c.v < 26 ? 0.35 : 1);
     for (const w of this.wheels) {
       const { side, front } = w.userData;
       w.rotation.y = (side < 0 ? Math.PI : 0) - (front ? c.steer * 0.3 : 0);
       w.rotation.x = side < 0 ? -this.turned : this.turned;
-      w.position.y = 0.386 + air * 0.8;
+      w.rotation.z = hover ? side * -1.32 : 0;
+      w.position.y = (hover ? 0.34 + float : this.radius) + air * 0.8;
+    }
+    for (const pad of this.pads) {
+      pad.visible = hover;
+      pad.position.y = 0.16 + float * 0.5;
+      pad.material.opacity = 0.65 + 0.35 * Math.min(1, c.v / 50);
     }
     const on = c.brake ? 1 : 0;
     this.tail.color.set(on ? "#ff4a5c" : "#c80e2c");
@@ -533,6 +1039,12 @@ export class Car {
         geo.attributes[k].needsUpdate = true;
     }
     this.bent = false;
+  }
+  dispose() {
+    this.group.removeFromParent();
+    for (const { geo } of this.soft) geo.dispose();
+    this.paint.dispose();
+    this.tail.dispose();
   }
   reset() {
     this.repair();

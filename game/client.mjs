@@ -1,5 +1,16 @@
 // Chef d’orchestre côté navigateur : commandes, simulation, rendu, son, records.
-import { finish, medal, pilot, ranking, start, step, TICK } from "./race.mjs";
+import {
+  finish,
+  forkAhead,
+  garage,
+  medal,
+  node,
+  pilot,
+  ranking,
+  start,
+  step,
+  TICK,
+} from "./race.mjs";
 import { draw } from "./draw.mjs";
 import { Sound } from "./audio.mjs";
 import { Link } from "./online.mjs";
@@ -28,6 +39,10 @@ export class Client {
   link = null;
   id = "self";
   color = 0;
+  kind = 0; // voiture choisie
+  aid = 2; // aide à la conduite
+  feel = 0; // douceur de la direction
+  garage = false;
   track = 0;
   paused = false;
   calm = false; // une fenêtre recouvre le décor : inutile de le redessiner
@@ -38,13 +53,15 @@ export class Client {
   sound = new Sound();
   vibrate = true;
 
-  // on : { view, hud, lobby, error, status, flash }
+  // on : { view, hud, lobby, error, status, flash, loading }
   constructor(canvas, on) {
     this.canvas = canvas;
     this.on = on;
     this.sound.on = store.get("sound", true);
     this.sound.music = store.get("music", true);
     this.vibrate = store.get("vibrate", true);
+    this.aid = store.get("aid", 2);
+    this.feel = store.get("feel", 0);
     this.last = performance.now();
     this.listeners = [
       [window, "keydown", (e) => this.key(e, true)],
@@ -126,7 +143,18 @@ export class Client {
     };
   }
 
+  get setup() {
+    return { kind: this.kind, aid: this.aid, feel: this.feel };
+  }
+
   // ---------- Réglages ----------
+  // Aide et direction s’appliquent aussitôt, même en pleine course solo.
+  tune(key, value) {
+    this[key] = value;
+    store.set(key, value);
+    const me = !this.link && this.state?.cars.find((c) => c.id === this.id);
+    if (me) me[key] = value;
+  }
   setSound(on) {
     this.sound.unlock();
     this.sound.setSound(on);
@@ -184,9 +212,11 @@ export class Client {
     this.begin(
       start(
         [
-          pilot("self", name, this.color),
+          pilot("self", name, this.color, false, this.setup),
           ...BOTS.map((n, i) =>
-            pilot("bot" + i, n, (this.color + i + 1) % 8, true),
+            pilot("bot" + i, n, (this.color + i + 1) % 8, true, {
+              kind: (this.kind + i + 1) % garage.length,
+            }),
           ),
         ],
         track,
@@ -277,6 +307,7 @@ export class Client {
       const loud = live && me && !(me.done && shown.survival);
       this.sound.frame(loud ? me : null, dt);
       this.sound.play(live ? shown.track : null);
+      if (live) this.sound.place(shown.track);
       if (now - (this.updated ?? 0) > 50 || this.state.end) {
         this.updated = now;
         if (me) this.on.hud(this.hud(shown, me));
@@ -295,22 +326,46 @@ export class Client {
       still = !this.state || this.paused || this.state.end,
       tag =
         still &&
-        [w, h, this.color, this.track, this.state?.seed, this.paused].join();
+        [
+          w,
+          h,
+          this.color,
+          this.kind,
+          this.garage,
+          this.track,
+          this.state?.seed,
+          this.paused,
+        ].join();
     if (
       still &&
       tag === this.tag &&
-      now - (this.painted ?? 0) < (this.state || this.calm ? 1e9 : 48)
+      now - (this.painted ?? 0) <
+        (this.state || this.calm ? 1e9 : this.garage ? 15 : 48)
     )
       return;
+    // Nouveau circuit : on laisse d’abord s’afficher le message de chargement.
+    const wanted = shown?.track ?? this.track;
+    if (this.canvas.engine?.track !== wanted && !this.canvas.failed) {
+      this.wait = (this.wait ?? 0) + 1;
+      if (this.wait === 1) this.on.loading(true);
+      if (this.wait < 4) return;
+    }
     this.tag = tag;
     this.painted = now;
     draw(this.canvas, shown, {
       id: this.id,
       color: this.color,
+      kind: this.kind,
+      garage: this.garage,
       track: this.track,
-      dt: still ? 0 : dt,
+      dt: still && this.state ? 0 : dt,
       now,
     });
+    if (this.wait) {
+      this.wait = 0;
+      this.last = performance.now(); // le chargement ne compte pas comme du jeu
+      this.on.loading(false);
+    }
   }
 
   advance(dt, now) {
@@ -330,7 +385,7 @@ export class Client {
       ...s,
       cars: s.cars.map((c) => ({
         ...c,
-        z: c.z + c.v * Math.cos(c.yaw) * extra,
+        z: c.z + (c.v * Math.cos(c.yaw) * extra) / node(s.track, c.z, c.road).s,
         x: c.x + c.dx * extra,
       })),
     };
@@ -366,6 +421,10 @@ export class Client {
         this.sound.jingle("pick");
         this.buzz(18);
       }
+      if (e.kind === "boost") {
+        this.sound.jingle("boost");
+        this.buzz(25);
+      }
       if (e.kind === "lap") this.sound.jingle("lap");
       if (e.kind === "finish") this.save(s, me);
     }
@@ -387,13 +446,20 @@ export class Client {
       total: s.cars.length,
       survival: s.survival,
       missile: this.missile,
+      fork: me.road ? null : this.choice(s, me),
       hold: Math.max(0, this.hold),
       online: !!this.link,
       track: s.track,
       cars: s.cars
         .filter((c) => !(s.survival && c.done))
-        .map((c) => ({ id: c.id, z: c.z, color: c.color })),
+        .map((c) => ({ id: c.id, z: c.z, color: c.color, road: c.road })),
     };
+  }
+
+  // Division en approche : noms des voies et côté vers lequel on se dirige.
+  choice(s, me) {
+    const f = s.t > 0 && forkAhead(s.track, me.z, 190);
+    return f && { names: f.names, perks: f.perks, side: me.x < 0 ? 0 : 1 };
   }
 
   // Record et médaille, enregistrés dès l’arrivée du joueur.
@@ -405,7 +471,7 @@ export class Client {
     this.outcome = { place, record: false, medal: 0 };
     if (this.link) return;
     const time = me.done || s.t,
-      key = (s.survival ? "survival" : "best") + s.track,
+      key = (s.survival ? "survie" : "chrono") + s.track,
       old = store.get(key, null);
     if (
       (s.survival || me.done) &&

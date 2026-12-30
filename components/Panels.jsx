@@ -1,4 +1,13 @@
-import { hues, levels, paints, powers, ranking } from "../game/race.mjs";
+import {
+  aids,
+  feels,
+  garage,
+  hues,
+  levels,
+  paints,
+  powers,
+  ranking,
+} from "../game/race.mjs";
 import { store } from "../game/client.mjs";
 import { CircuitPicker } from "./Circuit";
 import { clock } from "./Hud";
@@ -61,7 +70,7 @@ export function Solo({
   run,
   close,
 }) {
-  const best = store.get((survival ? "survival" : "best") + track, null),
+  const best = store.get((survival ? "survie" : "chrono") + track, null),
     cup = store.get(`medal${+survival}${track}${level}`, 0);
   return (
     <Panel title="Course solo" close={close}>
@@ -170,6 +179,7 @@ export function Room({
           <div className={"line" + (p.away ? " away" : "")} key={p.id}>
             <i style={{ background: paints[p.color] }} />
             {p.name}
+            <em>{garage[p.kind]?.name}</em>
             <b>
               {p.away
                 ? "Reconnexion…"
@@ -223,7 +233,7 @@ export function Help({ touch, close }) {
         ],
         [
           "Frein",
-          "À utiliser avant les épingles. Glisse le pouce sans le lever.",
+          "Ralentit la voiture. Le pouce peut glisser d’un bouton à l’autre sans se lever.",
         ],
         ["Nitro", "Presse-le juste avant GO pour un départ canon."],
       ]
@@ -253,8 +263,8 @@ export function Help({ touch, close }) {
           </div>
         ))}
         <p>
-          Colle-toi derrière un rival pour profiter de l’aspiration. Un choc de
-          face abîme bien plus qu’un effleurement.
+          Quand la route se divise, le panneau annonce ce que chaque voie
+          apporte. Colle-toi derrière un rival pour profiter de l’aspiration.
         </p>
       </section>
       <section className="list">
@@ -275,34 +285,52 @@ export function Help({ touch, close }) {
   );
 }
 
-const Switch = ({ on, set, children }) => (
-  <button
-    className="switch"
-    role="switch"
-    aria-checked={on}
-    onClick={() => set(!on)}
-  >
-    {children}
-    <i />
-  </button>
-);
-export function Options({ options }) {
+// drive : { aid, feel, tune }, switches : [[nom, actif, changer], …].
+export function Options({ drive, switches }) {
   return (
-    <div className="switches">
-      {options.map(([label, on, set]) => (
-        <Switch key={label} on={on} set={set}>
-          {label}
-        </Switch>
-      ))}
-    </div>
+    <>
+      <div className="field">
+        <small>Aide à la conduite</small>
+        <Tabs
+          label="Aide à la conduite"
+          list={aids.map((a) => a.name)}
+          value={drive.aid}
+          set={(i) => drive.tune("aid", i)}
+        />
+      </div>
+      <div className="field">
+        <small>Direction</small>
+        <Tabs
+          label="Direction"
+          list={feels.map((f) => f.name)}
+          value={drive.feel}
+          set={(i) => drive.tune("feel", i)}
+        />
+      </div>
+      <div className="field">
+        <small>Son et vibrations</small>
+        <div className="tabs">
+          {switches.map(([label, on, set]) => (
+            <button
+              key={label}
+              className={on ? "on" : ""}
+              aria-pressed={on}
+              onClick={() => set(!on)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </>
   );
 }
 
-export function Pause({ options, resume, restart, quit }) {
+export function Pause({ drive, switches, resume, restart, quit }) {
   return (
     <Panel title="Pause" close={resume} closeLabel="Reprendre">
       <section>
-        <Options options={options} />
+        <Options drive={drive} switches={switches} />
       </section>
       <section>
         <button className="cta" onClick={resume}>

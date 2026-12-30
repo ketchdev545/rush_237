@@ -3,7 +3,8 @@ export default function manifest() {
   return {
     name: "RUSH 237",
     short_name: "Rush 237",
-    description: "Courses arcade à Kribi, Douala et Yaoundé.",
+    description:
+      "Courses arcade à Kribi, Douala, Yaoundé, sous l’océan et dans l’espace.",
     lang: "fr",
     start_url: "/",
     display: "fullscreen",

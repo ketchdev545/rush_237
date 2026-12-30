@@ -46,6 +46,9 @@ for (const n of [5, 8, 14])
 for (const n of [6, 9])
   shape["cone" + n] = () => new T.CylinderGeometry(0.0001, 1, 1, n, 1);
 
+shape.ring = () => new T.TorusGeometry(1, 0.05, 6, 30);
+shape.arc = () => new T.TorusGeometry(1, 0.13, 6, 12, Math.PI);
+
 const color = new T.Color(),
   tones = new Map();
 export const tone = (hex) => {
@@ -134,10 +137,11 @@ export class Kit {
       opts,
     );
   }
-  // Quadrilatère libre a-b-c-d, colorié et éclairé selon sa normale.
+  // Quadrilatère libre a-b-c-d, éclairé selon sa normale. hex peut donner une
+  // couleur par sommet.
   quad(name, sector, hex, a, b, c, d, uv) {
     const l = this.layer(name, sector),
-      [r, g, bl] = tone(hex);
+      tones = Array.isArray(hex) ? hex.map(tone) : Array(4).fill(tone(hex));
     const ux = b[0] - a[0],
       uy = b[1] - a[1],
       uz = b[2] - a[2],
@@ -161,7 +165,7 @@ export class Kit {
     ]) {
       l.p.push(p[0], p[1], p[2]);
       l.n.push(nx, ny, nz);
-      l.c.push(r, g, bl);
+      l.c.push(...tones[i]);
       if (uv) l.u.push(...uv[i]);
     }
   }
@@ -184,4 +188,11 @@ export class Kit {
     this.layers.clear();
     return group;
   }
+}
+
+// Géométrie isolée, pour les éléments animés ou répétés.
+export function solid(fill, layer = "lit") {
+  const kit = new Kit();
+  fill((...args) => kit.add(layer, 0, ...args), kit);
+  return kit.build(new T.Group(), {}).children[0].geometry;
 }

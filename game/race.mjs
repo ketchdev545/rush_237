@@ -1,16 +1,41 @@
 // Règles de la course : départ, objets, pouvoirs, dégâts, adversaires, arrivée.
-import { clamp, curve, lap, laps, length, RAIL } from "./track.mjs";
 import {
+  clamp,
+  curve,
+  forkAhead,
+  forks,
+  gapX,
+  half,
+  lap,
+  laps,
+  length,
+  settle,
+  shift,
+  wrap,
+} from "./track.mjs";
+import {
+  aids,
   collide,
   cornerSpeed,
   drive,
+  feels,
+  garage,
+  hold,
   obstacles,
   strike,
   HALF_L,
   HALF_W,
 } from "./physics.mjs";
 export * from "./track.mjs";
-export { drive, obstacles, HALF_L, HALF_W } from "./physics.mjs";
+export {
+  aids,
+  drive,
+  feels,
+  garage,
+  obstacles,
+  HALF_L,
+  HALF_W,
+} from "./physics.mjs";
 
 export const paints = [
   "#c2ff30",
@@ -26,43 +51,54 @@ export const powers = ["Fusée", "Mine", "Onde", "Bouclier", "Turbo"];
 export const hues = ["#ff543b", "#ff46a1", "#b991ff", "#29fcf5", "#ffcf43"];
 export const TICK = 1 / 60;
 
-// pace : écart de vitesse des adversaires, harm : dégâts subis par le joueur,
-// miss : part d’obstacles mal vus, delay : temps moyen avant un tir.
+// tempo : vitesse générale, pace : écart de vitesse des adversaires,
+// push et ease : rattrapage, harm : dégâts subis par le joueur, miss : part
+// d’obstacles mal vus, delay : temps moyen avant un tir, trap et pair :
+// probabilité d’un obstacle, puis d’un second à côté.
 export const levels = [
   {
     name: "Facile",
-    pace: -4.8,
-    push: 4,
-    ease: 3,
-    harm: 0.42,
+    tempo: 0.86,
+    pace: -4.3,
+    push: 3,
+    ease: 4,
+    harm: 0.35,
     miss: 0.2,
-    delay: 7.5,
+    delay: 9,
+    trap: 0.7,
+    pair: 0.08,
   },
   {
     name: "Normal",
-    pace: -6,
-    push: 2.6,
-    ease: 3.4,
-    harm: 0.58,
+    tempo: 0.94,
+    pace: -3,
+    push: 3,
+    ease: 3,
+    harm: 0.55,
     miss: 0.1,
-    delay: 5,
+    delay: 5.5,
+    trap: 0.9,
+    pair: 0.22,
   },
   {
     name: "Difficile",
-    pace: -4.7,
-    push: 3.2,
-    ease: 2.6,
+    tempo: 1,
+    pace: -2,
+    push: 3.5,
+    ease: 2,
     harm: 0.8,
     miss: 0.04,
     delay: 3.4,
+    trap: 1,
+    pair: 0.4,
   },
 ];
 
-export const danger = (o) => o.type !== "power";
+export const danger = (o) => o.type !== "power" && o.type !== "boost";
 export const position = (o, t) =>
-  o.x + (o.type === "tyre" ? Math.sin(t * 2 + o.z) * 2 : 0);
+  o.x +
+  (o.type === "tyre" ? Math.sin(t * 1.6 + o.z) * (o.road ? 1.1 : 1.7) : 0);
 
-const lanes = [-5.4, -1.8, 1.8, 5.4];
 const hazards = [
   "barrier",
   "barrier",
@@ -70,43 +106,93 @@ const hazards = [
   "rock",
   "oil",
   "hole",
-  "hole",
+  "cone",
   "cone",
 ];
 
-// Objets posés sur la piste. Même graine, même tirage : le serveur et les
-// joueurs obtiennent la même course sans échanger la liste.
-export function generate(seed, limit, from = 0, first = 0) {
+// Objets posés sur la piste entre deux distances. Même graine, même tirage :
+// le serveur et les joueurs obtiennent la même course sans échanger la liste.
+export function generate({ seed, track = 0, level = 1 }, from, to, first = 0) {
   let n = (seed + from) >>> 0;
   const rand = () =>
-    (n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296;
-  const items = [];
-  const add = (item) => items.push({ id: first + items.length, ...item });
-  for (let z = 60; z < limit - 30; z += Math.floor(108 + rand() * 38)) {
+      (n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296,
+    items = [],
+    { trap, pair } = levels[level] ?? levels[1];
+  const add = (z, x, type, road, more) => {
+    if (z < to - 25) items.push({ z, x, type, road, ...more });
+  };
+  const gifts = (z, road, lanes) => {
     for (const x of lanes)
-      add({ z: from + z, x, type: "power", p: Math.floor(rand() * 5) });
-    const col = Math.floor(rand() * 4),
-      count = rand() < 0.4 ? 2 : 1;
+      add(z, x, "power", road, { p: Math.floor(rand() * 5) });
+  };
+  // Le passage reste libre sur au moins la moitié de la largeur.
+  const hurdles = (z, road, lanes, count) => {
+    const col = Math.floor(rand() * lanes.length);
     for (let i = 0; i < count; i++) {
       const type = hazards[Math.floor(rand() * hazards.length)],
-        x = lanes[(col + i) % 4];
+        x = lanes[(col + i) % lanes.length];
       if (type === "cone")
         for (let j = 0; j < 3; j++)
-          add({ z: from + z + 62 + j * 2, x: x - 0.9 + j * 0.9, type });
-      else add({ z: from + z + 64, x, type });
+          add(z - 2 + j * 2, x - 0.9 + j * 0.9, type, road);
+      else add(z, x, type, road);
     }
+  };
+  const wide = [-5.4, -1.8, 1.8, 5.4],
+    slim = [-3.4, 0, 3.4];
+
+  let z = from + 60;
+  while (z < to - 30) {
+    const base = Math.floor(z / lap) * lap,
+      f = forks[track].find(
+        (f) => z - base > f.from - 34 && z - base < f.to + 22,
+      );
+    if (f) {
+      for (const road of [1, 2]) {
+        const perk = f.perks[road - 1],
+          a = base + f.from + 52,
+          span = f.to - f.from - 104,
+          spot = (u) => Math.round(a + span * u);
+        if (perk === "boost") {
+          for (const u of [0.02, 0.5, 0.95])
+            add(spot(u), slim[Math.floor(rand() * 3)], "boost", road);
+          if (rand() < trap) hurdles(spot(0.27), road, slim, 1);
+          if (rand() < trap) hurdles(spot(0.74), road, slim, 1);
+        } else if (perk === "stock") {
+          gifts(spot(0.12), road, slim);
+          if (rand() < trap) hurdles(spot(0.5), road, slim, 1);
+          gifts(spot(0.85), road, slim);
+        } else {
+          gifts(spot(0.2), road, slim);
+          add(spot(0.65), 0, "boost", road);
+        }
+      }
+      z = base + f.to + 40;
+      continue;
+    }
+    gifts(z, 0, wide);
+    const next = forkAhead(track, z, 130),
+      room = next ? next.from - wrap(z) : 999;
+    if (room > 100) {
+      if (rand() < trap) hurdles(z + 62, 0, wide, rand() < pair ? 2 : 1);
+      if (rand() < 0.4) add(z + 30, wide[Math.floor(rand() * 4)], "boost", 0);
+    }
+    z += Math.floor(122 + rand() * 40);
   }
-  return items.sort((a, b) => a.z - b.z || a.x - b.x);
+  return items
+    .sort((a, b) => a.z - b.z || a.road - b.road || a.x - b.x)
+    .map((o, i) => ({ id: first + i, ...o }));
 }
 
-const STRETCH = 12000;
-export const supply = (seed, survival) =>
-  generate(seed, survival ? STRETCH : length);
+const STRETCH = lap * 8;
+export const supply = (s) => generate(s, 0, s.survival ? STRETCH : length);
 // En survie, la piste se prolonge avant que le premier pilote n’arrive au bout.
 export function extend(s) {
-  const last = s.items.at(-1).z;
-  if (s.survival && s.cars.some((c) => c.z > last - 600 && !c.done))
-    s.items.push(...generate(s.seed, STRETCH, last, s.items.length));
+  if (!s.survival) return;
+  s.reach ??= STRETCH;
+  while (s.cars.some((c) => c.z > s.reach - 600 && !c.done)) {
+    s.items.push(...generate(s, s.reach, s.reach + STRETCH, s.items.length));
+    s.reach += STRETCH;
+  }
 }
 
 // Indice du premier objet situé au-delà de z (recherche dichotomique).
@@ -121,12 +207,18 @@ export function seek(items, z) {
   return low;
 }
 
-export function pilot(id, name, color, bot = false) {
+// setup : { kind, aid, feel }, soit la voiture, l’aide et la direction choisies.
+export function pilot(id, name, color, bot = false, setup = {}) {
+  const pick = (value, list, fallback) => (list[value] ? value : fallback);
   return {
     id,
     name,
     color,
     bot,
+    kind: pick(setup.kind, garage, 0),
+    aid: pick(setup.aid, aids, 2),
+    feel: pick(setup.feel, feels, 1),
+    road: 0,
     x: 0,
     z: 0,
     v: 0,
@@ -163,15 +255,16 @@ export function start(players, track = 0, survival = false, level = 1) {
     track,
     survival,
     level,
+    tempo: levels[level].tempo,
     t: -3,
     end: false,
-    items: supply(seed, survival),
+    items: supply({ seed, track, survival, level }),
     gone: {},
     shots: [],
     events: [],
     n: 0,
     cars: players.map((p, i) => ({
-      ...pilot(p.id, p.name, p.color, p.bot),
+      ...pilot(p.id, p.name, p.color, p.bot, p),
       slot: i,
       x: ((i % 4) - 1.5) * 3.6,
       z: i >= 4 ? -7.5 : 0,
@@ -209,10 +302,16 @@ function emitter(s) {
 function damage(s, c, amount, label, emit) {
   if (c.shield || c.done || amount < 0.5) return;
   // En survie les dégâts sont définitifs : ils sont adoucis d’autant.
-  const scale = (c.bot ? 0.8 : levels[s.level].harm) * (s.survival ? 0.6 : 1);
+  const scale =
+    ((c.bot ? 0.8 : levels[s.level].harm) * (s.survival ? 0.6 : 1)) /
+    garage[c.kind].armor;
   c.hp = Math.max(0, c.hp - amount * scale);
   if (label) notify(c, label);
-  if (c.hp > 0) return;
+  if (c.hp <= 0) wreck(s, c, emit);
+}
+
+// Voiture détruite : éliminée en survie, réparée en sprint.
+function wreck(s, c, emit) {
   c.hp = 0;
   emit("wreck", c, 20);
   if (s.survival) {
@@ -238,7 +337,7 @@ function fire(s, c, index, emit) {
   if (p === 2) {
     c.wave = 0.55;
     for (const b of s.cars) {
-      const x = b.x - c.x,
+      const x = gapX(c, b),
         z = b.z - c.z,
         d = Math.hypot(x, z);
       if (b === c || b.done || b.shield || d >= 23) continue;
@@ -252,44 +351,57 @@ function fire(s, c, index, emit) {
       damage(s, b, 18, "Onde de choc", emit);
     }
   }
-  if (p <= 1)
-    s.shots.push({
+  if (p <= 1) {
+    const shot = {
       id: ++s.n,
       owner: c.id,
       x: c.x,
       z: c.z + (p ? -3.4 : 2.6),
+      road: c.road,
       p,
       life: p ? 16 : 2.4,
-    });
+    };
+    settle(shot, s.track);
+    s.shots.push(shot);
+  }
 }
 
 // Pilotage automatique : anticipe les virages, contourne les obstacles,
 // double, ramasse et utilise les pouvoirs au moment utile.
 function autopilot(s, c, dt) {
   const level = levels[s.level] || levels[1],
-    ahead = (d) => curve(s.track, c.z + d),
-    k = ahead(c.v * 0.12);
+    ahead = (d) => curve(s.track, c.z + d, c.road),
+    k = ahead(c.v * 0.1);
   if (c.done)
     return { dir: hold(c, k, 0), brake: c.v > 17, nitro: false, fire: -1 };
 
   c.think = (c.think ?? 0) - dt;
-  if (c.think <= 0) {
+  if (c.think <= 0 || c.lane === undefined) {
     c.think = 0.14 + Math.random() * 0.08;
+    // Division en vue : chaque pilote choisit sa voie et s’y prépare.
+    const split = c.road ? null : forkAhead(s.track, c.z, 85);
+    if (split) c.way ??= Math.random() < 0.5 ? 1 : 2;
+    else c.way = undefined;
+    const reach = half(s.track, c.z + 12, c.road) - 2.2,
+      from = seek(s.items, c.z + 3);
     let best = Infinity;
-    const from = seek(s.items, c.z + 3);
-    for (let x = -5.8; x <= 5.9; x += 1.16) {
+    for (let i = 0; i <= 10; i++) {
+      const x = reach * (i / 5 - 1);
       let cost =
         Math.abs(x - c.x) * 0.5 +
-        Math.abs(x - ((c.color % 4) - 1.5) * 2.4) * 0.12 -
+        Math.abs(x - ((c.color % 4) - 1.5) * (c.road ? 1.5 : 2.4)) * 0.12 -
         x * clamp(ahead(26) * 40, -0.5, 0.5);
-      for (let i = from; i < s.items.length; i++) {
-        const o = s.items[i],
+      if (split) cost += 5 * Math.abs(x - shift(c.way));
+      for (let j = from; j < s.items.length; j++) {
+        const o = s.items[j],
           far = o.z - c.z;
         if (far > 62) break;
-        if (s.gone[o.id]) continue;
+        if (s.gone[o.id] || o.road !== c.road) continue;
         const gap = Math.abs(position(o, s.t + far / Math.max(20, c.v)) - x);
         if (o.type === "power") {
           if (c.stock.length < 3 && gap < 1.5) cost -= 1.1;
+        } else if (o.type === "boost") {
+          if (gap < 1.4) cost -= 1.6;
         } else if (
           gap < obstacles[o.type].half + 1.5 &&
           ((o.id * 7919 + c.color * 104729) % 1000) / 1000 > level.miss
@@ -299,11 +411,12 @@ function autopilot(s, c, dt) {
       for (const b of s.cars) {
         const far = b.z - c.z;
         if (b === c || b.done || far < 1 || far > 26 || b.v > c.v + 2) continue;
-        if (Math.abs(b.x - x) < 2.5) cost += 7 * (1 - far / 32);
+        if (Math.abs(c.x + gapX(c, b) - x) < 2.5) cost += 7 * (1 - far / 32);
       }
       for (const shot of s.shots)
         if (
           shot.p &&
+          shot.road === c.road &&
           shot.z > c.z &&
           shot.z < c.z + 45 &&
           Math.abs(shot.x - x) < 2.4
@@ -319,7 +432,7 @@ function autopilot(s, c, dt) {
   // Freinage : vitesse tenable dans chaque virage à venir.
   let brake = false;
   for (let d = 0; d <= 84; d += 12) {
-    const limit = cornerSpeed(ahead(d)) * (0.93 + s.level * 0.035);
+    const limit = cornerSpeed(c, ahead(d)) * (0.93 + s.level * 0.035);
     if (c.v > limit && c.v * c.v - limit * limit > 58 * d) brake = true;
   }
 
@@ -345,7 +458,7 @@ function autopilot(s, c, dt) {
           !b.done &&
           b.z - c.z > min &&
           b.z - c.z < max &&
-          Math.abs(b.x - c.x) < wide,
+          Math.abs(gapX(c, b)) < wide,
       );
     const useful = [
       near(9, 105, 7),
@@ -359,15 +472,12 @@ function autopilot(s, c, dt) {
     if (shot >= 0) c.ready = s.t + level.delay * (0.7 + Math.random() * 0.8);
   }
   return {
-    dir: hold(c, k, clamp((c.lane - c.x) * 0.055, -0.3, 0.3)),
+    dir: hold(c, k, clamp((c.lane - c.x) * 0.05, -0.2, 0.2)),
     brake,
     nitro: s.level > 0 && !brake && Math.abs(ahead(30)) < 0.006 && c.boost > 25,
     fire: shot,
   };
 }
-const hold = (c, k, yaw) =>
-  clamp(k * c.v * 0.96 + (yaw - c.yaw) * 2.4 - c.spin * 0.35, -1, 1);
-
 // Un pas de simulation. inputs : { idPilote: { dir, brake, nitro, fire } }.
 export function step(s, inputs, dt = TICK) {
   if (s.end) return;
@@ -416,7 +526,7 @@ export function step(s, inputs, dt = TICK) {
         b !== c &&
         b.z - c.z > 5 &&
         b.z - c.z < 19 &&
-        Math.abs(b.x - c.x) < 1.6 &&
+        Math.abs(gapX(c, b)) < 1.6 &&
         b.v > 24,
     );
     c.draft = clamp(c.draft + (lead ? 1.1 : -2) * dt, 0, 1);
@@ -443,6 +553,15 @@ export function step(s, inputs, dt = TICK) {
   }
   advance(s, dt, emit);
 
+  // Survie : passé 45 s, les moteurs surchauffent de plus en plus. Les pouvoirs
+  // ramassés rendent un peu d’état.
+  if (s.survival && s.t > 45)
+    for (const c of live)
+      if (!c.done) {
+        c.hp -= (s.t - 45) * 0.022 * dt;
+        if (c.hp <= 0) wreck(s, c, emit);
+      }
+
   // Deux passes : un choc peut pousser une voiture contre une troisième.
   for (let pass = 0; pass < 2; pass++)
     for (let i = 0; i < live.length; i++)
@@ -450,9 +569,12 @@ export function step(s, inputs, dt = TICK) {
         const a = live[i],
           b = live[j];
         if (Math.abs(a.z - b.z) > 5) continue;
-        const force = collide(a, b, emit);
-        if (force > 1.2)
-          for (const c of [a, b]) {
+        const forces = collide(a, b, emit);
+        if (forces && forces[0] + forces[1] > 2.4)
+          for (const [c, force] of [
+            [a, forces[0]],
+            [b, forces[1]],
+          ]) {
             c.hit = Math.max(c.hit, clamp(force * 0.03, 0.08, 0.45));
             if (force > 3.5)
               damage(
@@ -464,7 +586,10 @@ export function step(s, inputs, dt = TICK) {
               );
           }
       }
-  for (const c of live) c.x = clamp(c.x, -RAIL + HALF_W, RAIL - HALF_W);
+  for (const c of live) {
+    const edge = half(s.track, c.z, c.road) - HALF_W;
+    c.x = clamp(c.x, -edge, edge);
+  }
 
   const racing = s.cars.filter((c) => !c.done);
   if (
@@ -481,11 +606,19 @@ function touch(s, c, nose, emit) {
   for (let i = seek(s.items, nose); i < s.items.length; i++) {
     const o = s.items[i];
     if (o.z > front) break;
+    if (o.road !== c.road) continue;
     const off = position(o, s.t) - c.x;
+    if (o.type === "boost") {
+      if (Math.abs(off) > 2) continue;
+      c.turbo = Math.max(c.turbo, 0.85);
+      emit("boost", c);
+      continue;
+    }
     if (o.type === "power") {
       if (Math.abs(off) > 1.77) continue;
       if (c.stock.length < 3) {
         c.stock.push(o.p);
+        if (s.survival) c.hp = Math.min(100, c.hp + 3);
         notify(c, "+ " + powers[o.p]);
         emit("pick", c, 0, 0, 0, { i: o.id, w: o.p });
         if (c.bot) c.ready = Math.max(c.ready ?? 0, s.t + 1.5);
@@ -530,20 +663,22 @@ function advance(s, dt, emit) {
     shot.life -= dt;
     const rivals = s.cars.filter((c) => !c.done && c.id !== shot.owner);
     if (!shot.p) {
-      const target = rivals
-        .filter((c) => c.z >= shot.z - 1 && c.z < shot.z + 135)
-        .sort((a, b) => a.z - b.z)[0];
+      const ahead = rivals
+          .filter((c) => c.z >= shot.z - 1 && c.z < shot.z + 135)
+          .sort((a, b) => a.z - b.z),
+        target = ahead.find((c) => Number.isFinite(gapX(shot, c)));
       shot.to = target?.id;
-      if (target) shot.x += clamp(target.x - shot.x, -20 * dt, 20 * dt);
+      if (target) shot.x += clamp(gapX(shot, target), -20 * dt, 20 * dt);
       shot.z += 99 * dt;
+      settle(shot, s.track);
     }
     const victim = rivals.find(
-      (c) => Math.abs(c.z - shot.z) < 2.7 && Math.abs(c.x - shot.x) < 1.9,
+      (c) => Math.abs(c.z - shot.z) < 2.7 && Math.abs(gapX(shot, c)) < 1.9,
     );
     if (!victim) continue;
     shot.life = 0;
     const owner = s.cars.find((c) => c.id === shot.owner),
-      side = victim.x > shot.x ? 1 : -1;
+      side = gapX(shot, victim) > 0 ? 1 : -1;
     if (owner)
       notify(owner, victim.shield ? "Tir bloqué" : "Touché • " + victim.name);
     emit(

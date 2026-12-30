@@ -34,13 +34,16 @@ export default function Hud({
 }) {
   const big = banner(hud),
     turn = Math.min(laps, Math.max(1, 1 + Math.floor(hud.z / lap))),
+    hot = hud.survival && hud.t > 45 && !hud.done,
     state = hud.drift
       ? "Dérapage"
       : hud.nitro
         ? "Nitro"
         : hud.draft > 0.5
           ? "Aspiration"
-          : "";
+          : hot
+            ? "Surchauffe"
+            : "";
   const slots = (
     <Loadout hud={hud} fire={(i) => client.touch("mouse", "fire" + i)} />
   );

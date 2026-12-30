@@ -1,31 +1,47 @@
-import { paths, paints, tracks, wrap } from "../game/race.mjs";
+import { forks, node, paints, paths, places, tracks } from "../game/race.mjs";
 import { Icon } from "./Icon";
 
-const outlines = paths.map((points) =>
-  points
-    .filter((_, i) => !(i % 8))
+const dots = (list) =>
+  list
+    .filter((_, i) => i % 6 === 0 || i === list.length - 1)
     .map((p) => p.x.toFixed(1) + "," + (-p.y).toFixed(1))
-    .join(" "),
-);
+    .join(" ");
+// Tronçons de route simple, puis les deux voies de chaque division.
+const outlines = paths.map((path, t) => {
+  const lines = [];
+  let last = 0;
+  for (const f of forks[t]) {
+    lines.push(
+      dots(path.slice(last, f.from + 1)),
+      dots(f.roads[1]),
+      dots(f.roads[2]),
+    );
+    last = f.to;
+  }
+  lines.push(dots([...path.slice(last), path[0]]));
+  return lines;
+});
 
 // Tracé du circuit, avec les voitures pendant la course.
 export function CircuitMap({ track, cars = [], me }) {
   const path = paths[track],
     line = path[0];
   return (
-    <svg className="map" viewBox="-355 -355 710 710" aria-hidden="true">
-      <polygon
-        points={outlines[track]}
-        fill="none"
-        stroke="#0008"
-        strokeWidth="38"
-      />
-      <polygon
-        points={outlines[track]}
-        fill="none"
-        stroke="#fffc"
-        strokeWidth="17"
-      />
+    <svg className="map" viewBox="-365 -365 730 730" aria-hidden="true">
+      {[
+        ["#0008", 36],
+        ["#fffc", 14],
+      ].map(([color, width]) =>
+        outlines[track].map((points, i) => (
+          <polyline
+            key={color + i}
+            points={points}
+            fill="none"
+            stroke={color}
+            strokeWidth={width}
+          />
+        )),
+      )}
       <circle
         cx={line.x}
         cy={-line.y}
@@ -37,7 +53,7 @@ export function CircuitMap({ track, cars = [], me }) {
       {[...cars]
         .sort((a, b) => (a.id === me) - (b.id === me))
         .map((c) => {
-          const p = path[wrap(Math.floor(c.z))],
+          const p = node(track, c.z, c.road),
             mine = c.id === me;
           return (
             <circle
@@ -65,9 +81,7 @@ export function CircuitPicker({ track, change, map }) {
       )}
       {map && <CircuitMap track={track} />}
       <div>
-        <small>
-          Circuit {track + 1} / {tracks.length}
-        </small>
+        <small>{places[track]}</small>
         {tracks[track]}
       </div>
       {change && (

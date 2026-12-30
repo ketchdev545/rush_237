@@ -3,7 +3,16 @@
 // Le serveur calcule la course, mais attendre sa réponse retarderait la
 // direction du temps d’aller-retour. Chaque navigateur avance donc toutes les
 // voitures avec la même physique, puis se recale en douceur sur le serveur.
-import { clamp, drive, extend, supply, TICK } from "./race.mjs";
+import {
+  clamp,
+  drive,
+  extend,
+  half,
+  settle,
+  shift,
+  supply,
+  TICK,
+} from "./race.mjs";
 import { decode } from "./net.mjs";
 
 const MAX_LEAD = 30; // au plus une demi-seconde d’anticipation
@@ -69,9 +78,9 @@ export class Link {
     const same = this.state?.seed === race.seed;
     this.base = {
       ...race,
-      items: same ? this.state.items : supply(race.seed, race.survival),
+      items: same ? this.state.items : supply(race),
     };
-    this.state = { ...this.base };
+    this.state = { ...this.base, reach: undefined };
     this.shown = new Map();
     this.history = [];
     this.lead = 0;
@@ -84,6 +93,7 @@ export class Link {
     const next = decode(this.base, m),
       old = this.state;
     next.gone = old.gone;
+    next.reach = old.reach;
     // Plusieurs instantanés peuvent arriver entre deux images affichées.
     next.events = [
       ...old.events.filter((e) => e.t > next.t - 1.2),
@@ -105,7 +115,14 @@ export class Link {
     for (const c of next.cars) {
       const seen = this.shown.get(c.id);
       if (!seen) continue;
-      const gap = { x: seen.x - c.x, z: seen.z - c.z, yaw: seen.yaw - c.yaw };
+      // Comparés dans le même repère, même si la voie a changé entre-temps.
+      const apart = seen.road && c.road && seen.road !== c.road,
+        x = seen.x + shift(seen.road) - c.x - shift(c.road);
+      const gap = {
+        x: apart ? 0 : x,
+        z: seen.z - c.z,
+        yaw: seen.yaw - c.yaw,
+      };
       this.shown.set(c.id, {
         ...seen,
         gap: Math.abs(gap.z) > 14 ? { x: 0, z: 0, yaw: 0 } : gap,
@@ -129,7 +146,11 @@ export class Link {
         TICK,
       );
     }
-    for (const o of s.shots) if (!o.p) o.z += 99 * TICK;
+    for (const o of s.shots)
+      if (!o.p) {
+        o.z += 99 * TICK;
+        settle(o, s.track);
+      }
   }
 
   // Un pas local : mémorise la commande, l’envoie, avance la simulation.
@@ -155,13 +176,20 @@ export class Link {
       cars: s.cars.map((c) => {
         const gap = this.shown.get(c.id)?.gap ?? { x: 0, z: 0, yaw: 0 };
         for (const k in gap) gap[k] *= keep;
+        const edge = half(s.track, c.z, c.road) - 1;
         const car = {
           ...c,
-          x: clamp(c.x + gap.x, -7.2, 7.2),
+          x: clamp(c.x + gap.x, -edge, edge),
           z: c.z + gap.z,
           yaw: c.yaw + gap.yaw,
         };
-        this.shown.set(c.id, { x: car.x, z: car.z, yaw: car.yaw, gap });
+        this.shown.set(c.id, {
+          x: car.x,
+          z: car.z,
+          yaw: car.yaw,
+          road: c.road,
+          gap,
+        });
         return car;
       }),
     };

@@ -39,7 +39,8 @@ export function encode(s, since = 0) {
         (c.nitro ? 1 : 0) |
           (c.brake ? 2 : 0) |
           (c.drift ? 4 : 0) |
-          (c.auto ? 8 : 0),
+          (c.auto ? 8 : 0) |
+          (c.road << 4),
         r(c.draft * 10),
         c.stock.join(""),
         r(c.done * 1000),
@@ -59,6 +60,7 @@ export function encode(s, since = 0) {
       o.p,
       r(o.life * 10),
       s.cars.find((c) => c.id === o.to)?.slot ?? -1,
+      o.road,
     ]);
   if (events.length)
     m.e = events.map(({ t, c, ...e }) => ({
@@ -96,6 +98,7 @@ export function decode(base, m) {
           brake: !!(row[10] & 2),
           drift: !!(row[10] & 4),
           auto: !!(row[10] & 8),
+          road: row[10] >> 4,
           draft: row[11] / 10,
           stock: [...row[12]].map(Number),
           done: row[13] / 1000,
@@ -108,13 +111,14 @@ export function decode(base, m) {
         return car;
       })
       .filter(Boolean),
-    shots: (m.h ?? []).map(([id, x, z, p, life, to]) => ({
+    shots: (m.h ?? []).map(([id, x, z, p, life, to, road]) => ({
       id,
       x: x / 100,
       z: z / 10,
       p,
       life: life / 10,
       to: who(to)?.id,
+      road,
     })),
     events: (m.e ?? []).map((e) => ({ ...e, t, c: who(e.c)?.id })),
   };

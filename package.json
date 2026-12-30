@@ -1,6 +1,6 @@
 {
   "name": "rush237",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "description": "Rush 237, course et combat 3D au Cameroun",
   "scripts": {
     "test": "node --test",

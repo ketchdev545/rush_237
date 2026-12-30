@@ -1,5 +1,5 @@
 // Salon de jeu : membres, reconnexion et simulation côté serveur.
-import { clamp, pilot, start, step, TICK } from "./race.mjs";
+import { clamp, pilot, start, step, tracks, TICK } from "./race.mjs";
 import { encode, full } from "./net.mjs";
 
 const GRACE = 20000; // délai pour revenir après une coupure
@@ -43,6 +43,7 @@ export class Room {
         id: player.id,
         name: player.name,
         color: player.color,
+        kind: player.kind,
         away: !client,
       })),
     };
@@ -72,7 +73,7 @@ export class Room {
     if (this.race) return this.input(id, m);
     if (id !== this.host()) return;
     if (m.set && typeof m.set === "object") {
-      if ([0, 1, 2].includes(m.set.track)) this.track = m.set.track;
+      if (tracks[m.set.track]) this.track = m.set.track;
       if (typeof m.set.survival === "boolean") this.survival = m.set.survival;
       this.lobby();
     } else if (m.start && this.members.size > 1) this.launch();
@@ -91,7 +92,7 @@ export class Room {
               : null;
     if (error) return this.post(client, { k: "error", error });
     if (!this.members.size) {
-      this.track = [0, 1, 2].includes(m.track) ? m.track : 0;
+      this.track = tracks[m.track] ? m.track : 0;
       this.survival = !!m.survival;
     }
     let color =
@@ -104,7 +105,11 @@ export class Room {
         String(m.name || "Pilote")
           .trim()
           .slice(0, 14) || "Pilote";
-    this.members.set(id, { client, key, player: pilot(id, name, color) });
+    this.members.set(id, {
+      client,
+      key,
+      player: pilot(id, name, color, false, m),
+    });
     this.links.set(client.id, id);
     this.post(client, { k: "hi", id, key });
     this.lobby();

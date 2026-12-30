@@ -1,8 +1,9 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { paints, tracks } from "../game/race.mjs";
+import { garage, paints, tracks } from "../game/race.mjs";
 import { Client, store } from "../game/client.mjs";
 import { CircuitPicker } from "./Circuit";
+import Garage from "./Garage";
 import Hud from "./Hud";
 import { Icon } from "./Icon";
 import {
@@ -41,18 +42,22 @@ export default function Game() {
   const [view, setView] = useState("home"),
     [track, setTrack] = useState(0),
     [color, setColor] = useState(0),
+    [kind, setKind] = useState(0),
+    [aid, setAid] = useState(2),
+    [feel, setFeel] = useState(0),
     [name, setName] = useState(""),
     [code, setCode] = useState(""),
     [room, setRoom] = useState(null),
     [hud, setHud] = useState(null),
     [survival, setSurvival] = useState(false),
-    [level, setLevel] = useState(1),
+    [level, setLevel] = useState(0),
     [error, setError] = useState(""),
     [status, setStatus] = useState("ok"),
     [sound, setSound] = useState(true),
     [music, setMusic] = useState(true),
     [vibrate, setVibrate] = useState(true),
-    [copied, setCopied] = useState(false);
+    [copied, setCopied] = useState(false),
+    [loading, setLoading] = useState(true);
 
   const coarse = useMedia("(pointer: coarse)"),
     turned = useMedia("(pointer: coarse) and (orientation: portrait)"),
@@ -76,6 +81,7 @@ export default function Game() {
       },
       error: setError,
       status: setStatus,
+      loading: setLoading,
       flash: (power) =>
         hurt.current?.animate(
           [{ opacity: 0.25 + power * 0.65 }, { opacity: 0 }],
@@ -88,12 +94,16 @@ export default function Game() {
     ref.current = c;
     setClient(c);
     setName(store.get("pilot", ""));
-    setLevel(store.get("level", 1));
+    setLevel(store.get("level", 0));
     setSound(c.sound.on);
     setMusic(c.sound.music);
     setVibrate(c.vibrate);
     const paint = store.get("paint", 0);
     if (paint >= 0 && paint < 6) setColor((c.color = paint));
+    const car = store.get("car", 0);
+    if (garage[car]) setKind((c.kind = car));
+    setAid(c.aid);
+    setFeel(c.feel);
     const invite = new URLSearchParams(location.search).get("room");
     if (CODE.test(invite)) {
       setCode(invite);
@@ -112,7 +122,9 @@ export default function Game() {
   }, []);
 
   useEffect(() => {
-    if (client) client.calm = view !== "home" && view !== "race";
+    if (!client) return;
+    client.garage = view === "garage";
+    client.calm = !["home", "race", "garage"].includes(view);
   }, [client, view]);
 
   const change = useCallback((n) => {
@@ -173,6 +185,7 @@ export default function Game() {
       track,
       color,
       survival,
+      ...client.setup,
     });
   }
   async function invite() {
@@ -209,7 +222,15 @@ export default function Game() {
     set(on);
     apply.call(client, on);
   };
-  const options = client && [
+  const drive = {
+    aid,
+    feel,
+    tune: (key, value) => {
+      client.tune(key, value);
+      (key === "aid" ? setAid : setFeel)(value);
+    },
+  };
+  const switches = client && [
     ["Sons", sound, toggle(setSound, client.setSound)],
     ["Musique", music, toggle(setMusic, client.setMusic)],
     ["Vibrations", vibrate, toggle(setVibrate, client.setVibrate)],
@@ -224,6 +245,9 @@ export default function Game() {
     <main className={view === "race" ? "racing" : ""}>
       <canvas ref={canvas} />
       <div className="hurt" ref={hurt} />
+      {loading && !error && (
+        <div className="loading">Chargement du circuit…</div>
+      )}
 
       {view === "home" && (
         <>
@@ -255,21 +279,12 @@ export default function Game() {
                 value={name}
                 {...typed("Ton pseudo", name, (v) => setName(v.slice(0, 14)))}
               />
-              <div className="paints">
-                {paints.slice(0, 6).map((p, i) => (
-                  <button
-                    key={p}
-                    aria-label={"Peinture " + (i + 1)}
-                    aria-pressed={color === i}
-                    className={color === i ? "chosen" : ""}
-                    style={{ "--paint": p }}
-                    onClick={() => {
-                      setColor((client.color = i));
-                      store.set("paint", i);
-                    }}
-                  />
-                ))}
-              </div>
+              <button className="pick" onClick={() => open("garage")}>
+                <i style={{ background: paints[color] }} />
+                {garage[kind].name}
+                <small>Garage</small>
+                <Icon i="next" />
+              </button>
               <button className="cta" onClick={() => open("solo")}>
                 <Icon i="play" />
                 Jouer en solo
@@ -292,6 +307,22 @@ export default function Game() {
             </div>
           )}
         </>
+      )}
+
+      {view === "garage" && (
+        <Garage
+          kind={kind}
+          setKind={(k) => {
+            setKind((client.kind = k));
+            store.set("car", k);
+          }}
+          color={color}
+          setColor={(i) => {
+            setColor((client.color = i));
+            store.set("paint", i);
+          }}
+          close={() => open("home")}
+        />
       )}
 
       {view === "race" && hud && (
@@ -344,25 +375,27 @@ export default function Game() {
         />
       )}
       {view === "help" && <Help touch={touch} close={() => open("home")} />}
-      {view === "options" && options && (
+      {view === "options" && switches && (
         <Panel title="Réglages" close={() => open("home")}>
           <section>
-            <Options options={options} />
+            <Options drive={drive} switches={switches} />
           </section>
           <section>
             <p>
-              Les vibrations fonctionnent sur Android. Les iPhone ne les
-              autorisent pas dans un navigateur.
+              Assistée : la voiture suit la route, tu choisis ta voie. Libre :
+              tu tiens chaque virage toi-même.
             </p>
+            <p>Les vibrations fonctionnent sur Android, pas sur iPhone.</p>
             <button className="cta" onClick={() => open("home")}>
               Terminé
             </button>
           </section>
         </Panel>
       )}
-      {view === "pause" && options && (
+      {view === "pause" && switches && (
         <Pause
-          options={options}
+          drive={drive}
+          switches={switches}
           resume={() => client.pause()}
           restart={run}
           quit={home}

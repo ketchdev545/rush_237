@@ -2,7 +2,7 @@
 const VOLUME = 0.8;
 const GEARS = [0, 11, 21, 32, 44, 57, 200];
 
-// Accompagnement de chaque ville. Une case vaut un pas ; les notes sont des
+// Accompagnement de chaque circuit. Une case vaut un pas ; les notes sont des
 // demi-tons au-dessus de la fondamentale.
 const songs = [
   {
@@ -48,6 +48,34 @@ const songs = [
       [12, , 14, 16, , 19, 24, , 21, 19, , 16],
     ],
   },
+  {
+    // Grand Bleu : nappes lentes et gouttes
+    steps: 16,
+    beat: 0.19,
+    root: 146.8,
+    kick: "x.......x.......",
+    clap: "............x...",
+    shaker: "....x.......x...",
+    bass: [0, , , , , , , , 7, , , , 5, , , ,],
+    lead: [
+      [12, , , 19, , , 24, , , 22, , , 19, , , ,],
+      [15, , , 19, , , 26, , , 24, , , 19, , 17, ,],
+    ],
+  },
+  {
+    // Voie lactée : arpège régulier
+    steps: 16,
+    beat: 0.118,
+    root: 164.8,
+    kick: "x...x...x...x...",
+    clap: "....x.......x...",
+    shaker: "..x...x...x...x.",
+    bass: [0, , 0, , , 0, , 0, 8, , 8, , , 10, , 10],
+    lead: [
+      [12, 19, 24, 19, 12, 19, 27, 19, 12, 20, 24, 20, 12, 20, 27, 24],
+      [10, 17, 22, 17, 10, 17, 26, 17, 12, 19, 24, 19, 12, 19, 31, 27],
+    ],
+  },
 ];
 
 export class Sound {
@@ -79,7 +107,12 @@ export class Sound {
     limiter.ratio.value = 9;
     limiter.attack.value = 0.001;
     limiter.connect(ctx.destination);
-    this.out = gain(this.on ? VOLUME : 0, limiter);
+    // Sous l’eau, un filtre étouffe tous les aigus.
+    this.water = ctx.createBiquadFilter();
+    this.water.type = "lowpass";
+    this.water.frequency.value = 20000;
+    this.water.connect(limiter);
+    this.out = gain(this.on ? VOLUME : 0, this.water);
     this.fx = gain(0.85, this.out);
     this.band = gain(this.music ? 0.32 : 0, this.out);
 
@@ -130,6 +163,13 @@ export class Sound {
     this.boost = loop("lowpass", 900, 1);
   }
 
+  place(track) {
+    this.water?.frequency.setTargetAtTime(
+      track === 3 ? 1700 : 20000,
+      this.ctx.currentTime,
+      0.2,
+    );
+  }
   setSound(on) {
     this.on = on;
     this.out?.gain.setTargetAtTime(on ? VOLUME : 0, this.ctx.currentTime, 0.03);
@@ -208,7 +248,10 @@ export class Sound {
         ? 0.42 + 0.58 * Math.min(1.1, (me.v - low) / span)
         : 0.2 + (me.v / 11) * 0.8,
       idle = me.v < 1 ? 0.03 * Math.sin(now * 9) : 0,
-      hz = 62 + 150 * (rpm + idle) + (me.nitro ? 16 : 0);
+      // Chaque voiture a son timbre : grave pour les lourdes, aigu pour les légères.
+      hz =
+        (62 + 150 * (rpm + idle) + (me.nitro ? 16 : 0)) *
+        ([1, 0.94, 0.8, 1.22, 0.76, 1.1][me.kind] ?? 1);
     this.smooth =
       (this.smooth ?? hz) + (hz - (this.smooth ?? hz)) * Math.min(1, dt * 14);
     for (const { o, ratio } of this.pistons)
@@ -304,6 +347,10 @@ export class Sound {
     if (kind === "pick")
       for (const [i, f] of [660, 990].entries())
         this.note(t + i * 0.06, 0.16, 0.24, "triangle", f);
+    if (kind === "boost") {
+      this.hiss(t, 0.5, 0.5, "bandpass", 700, 3600, 1.2);
+      this.note(t, 0.3, 0.2, "triangle", 420, 1260);
+    }
     if (kind === "lap")
       for (const [i, f] of [523, 659, 784].entries())
         this.note(t + i * 0.09, 0.24, 0.28, "triangle", f);
@@ -322,12 +369,14 @@ export class Sound {
   play(track) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
+    if (track == null) this.place(null);
     if (track == null || !this.music) {
       this.song = null;
       return;
     }
     if (this.song !== track) {
       this.song = track;
+      this.place(track);
       this.step = 0;
       this.next = now + 0.08;
     }

@@ -46,6 +46,28 @@ export function label(text, bg, fg, ratio = 512 / 96) {
     }),
   });
 }
+// Panneau du séparateur : une flèche vers chaque voie.
+export const splitter = () =>
+  basic("white", {
+    map: texture(256, 128, (g) => {
+      g.fillStyle = "#ffcf2e";
+      g.fillRect(0, 0, 256, 128);
+      g.strokeStyle = "#15161f";
+      g.lineWidth = 8;
+      g.strokeRect(8, 8, 240, 112);
+      g.lineWidth = 17;
+      for (const d of [-1, 1]) {
+        const x = 128 + d * 26;
+        g.beginPath();
+        g.moveTo(x, 64);
+        g.lineTo(x + d * 66, 64);
+        g.moveTo(x + d * 36, 32);
+        g.lineTo(x + d * 70, 64);
+        g.lineTo(x + d * 36, 96);
+        g.stroke();
+      }
+    }),
+  });
 // Panneau de virage : chevrons orientés à gauche (−1) ou à droite (1).
 export const chevrons = (dir) =>
   basic("white", {
@@ -95,8 +117,21 @@ export function halo(g, map, col, x, y, z, w, h, opacity = 0.78) {
 }
 
 // Revêtement : grain, fissures, traces de pneus, reflets propres à la ville.
-export function roadMap({ tint, left, right, wet, dust }) {
-  return texture(512, 1024, (g, w, h) => {
+// lanes : quatre voies sur la route principale, deux sur les voies séparées.
+export function roadMap({
+  tint,
+  left,
+  right,
+  wet,
+  dust,
+  sand = [168, 118, 78],
+  lanes = 4,
+}) {
+  const four = lanes === 4,
+    tyres = four
+      ? [0.1, 0.19, 0.31, 0.4, 0.6, 0.69, 0.81, 0.9]
+      : [0.17, 0.33, 0.67, 0.83];
+  return texture(four ? 512 : 384, 1024, (g, w, h) => {
     const data = g.createImageData(w, h),
       d = data.data;
     for (let i = 0; i < w; i++) {
@@ -105,10 +140,7 @@ export function roadMap({ tint, left, right, wet, dust }) {
         // Bandes de roulement polies par les pneus dans chacune des voies.
         wear =
           9 *
-          [0.1, 0.19, 0.31, 0.4, 0.6, 0.69, 0.81, 0.9].reduce(
-            (a, c) => a + Math.exp(-(((u - c) / 0.018) ** 2)),
-            0,
-          ),
+          tyres.reduce((a, c) => a + Math.exp(-(((u - c) / 0.018) ** 2)), 0),
         el = Math.exp(-u * 8.5) * wet,
         er = Math.exp(-(1 - u) * 8.5) * wet,
         edge = (Math.exp(-u * 26) + Math.exp(-(1 - u) * 26)) * dust;
@@ -125,7 +157,7 @@ export function roadMap({ tint, left, right, wet, dust }) {
         for (let k = 0; k < 3; k++)
           d[p + k] =
             (tint[k] + n) * (1 - e) +
-            [168, 118, 78][k] * e +
+            sand[k] * e +
             gl * left[k] +
             gr * right[k];
         d[p + 3] = 255;
@@ -136,7 +168,7 @@ export function roadMap({ tint, left, right, wet, dust }) {
     for (let i = 0; i < 5; i++) {
       g.fillStyle = "#0000002e";
       g.fillRect(
-        40 + Math.random() * 380,
+        40 + Math.random() * (w - 130),
         Math.random() * h,
         30 + Math.random() * 60,
         40 + Math.random() * 90,
@@ -167,10 +199,103 @@ export function roadMap({ tint, left, right, wet, dust }) {
         );
     };
     paint(13, 5, 0, h, "#f4f1e4d8");
-    paint(494, 5, 0, h, "#f4f1e4d8");
-    for (const x of [126, 383]) paint(x, 4, 0, 430, "#f4f1e4c4");
-    paint(251, 3.5, 0, h, "#ffd45fcc");
-    paint(258, 3.5, 0, h, "#ffd45fcc");
+    paint(w - 18, 5, 0, h, "#f4f1e4d8");
+    if (four) {
+      for (const x of [126, 383]) paint(x, 4, 0, 430, "#f4f1e4c4");
+      paint(251, 3.5, 0, h, "#ffd45fcc");
+      paint(258, 3.5, 0, h, "#ffd45fcc");
+    } else paint(w / 2 - 2, 5, 0, 430, "#f4f1e4d8");
+  });
+}
+
+// Route de l’espace : verre sombre semé d’étoiles et quadrillé de lumière.
+export function starRoad(lanes) {
+  return texture(lanes === 4 ? 512 : 384, 1024, (g, w, h) => {
+    const base = g.createLinearGradient(0, 0, w, 0);
+    base.addColorStop(0, "#3a1f86");
+    base.addColorStop(0.25, "#1a1450");
+    base.addColorStop(0.5, "#120f38");
+    base.addColorStop(0.75, "#142458");
+    base.addColorStop(1, "#1d4b94");
+    g.fillStyle = base;
+    g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 46; i++) {
+      const x = Math.random() * w,
+        y = Math.random() * h,
+        r = 30 + Math.random() * 90,
+        hue = ["#7a4aff", "#2f8fff", "#d25cff"][i % 3];
+      for (const dy of [-h, 0, h]) {
+        const a = g.createRadialGradient(x, y + dy, 0, x, y + dy, r);
+        a.addColorStop(0, hue + "30");
+        a.addColorStop(1, hue + "00");
+        g.fillStyle = a;
+        g.fillRect(x - r, y + dy - r, r * 2, r * 2);
+      }
+    }
+    for (let i = 0; i < 520; i++) {
+      g.fillStyle = `rgba(255,255,255,${0.2 + Math.random() * 0.8})`;
+      const r = Math.random() < 0.06 ? 2.4 : 1.1;
+      g.fillRect(Math.random() * w, Math.random() * h, r, r);
+    }
+    g.strokeStyle = "#7fd8ff2e";
+    g.lineWidth = 1.5;
+    for (let y = 0; y < h; y += 64) {
+      g.beginPath();
+      g.moveTo(0, y);
+      g.lineTo(w, y);
+      g.stroke();
+    }
+    const line = (x, width, color, y = 0, height = h) => {
+      g.fillStyle = color + "44";
+      g.fillRect(x - width, y, width * 3, height);
+      g.fillStyle = color;
+      g.fillRect(x, y, width, height);
+    };
+    line(10, 6, "#d08bff");
+    line(w - 16, 6, "#6fe6ff");
+    if (lanes === 4) {
+      for (const x of [126, 383]) line(x, 3, "#dfe6ff", 0, 430);
+      line(254, 5, "#ffd45f");
+    } else line(w / 2 - 2, 4, "#dfe6ff", 0, 430);
+  });
+}
+
+// Voie lactée : bande de poussière d’étoiles qui fait le tour du ciel.
+export function galaxyMap() {
+  return texture(2048, 1024, (g, w, h) => {
+    gradient(g, w, h, ["#070518", "#0d0a2c", "#160f42", "#0d0a2c", "#060414"]);
+    const band = (x) =>
+        h * (0.46 + 0.17 * Math.sin((x / w) * Math.PI * 2 + 0.6)),
+      gauss = () =>
+        (Math.random() + Math.random() + Math.random() + Math.random() - 2) / 2;
+    const cloud = (n, spread, size, colors, alpha) => {
+      for (let i = 0; i < n; i++) {
+        const x = Math.random() * w,
+          y = band(x) + gauss() * spread * h,
+          r = size * (0.35 + Math.random());
+        for (const dx of [-w, 0, w]) {
+          if (x + dx + r < 0 || x + dx - r > w) continue;
+          const a = g.createRadialGradient(x + dx, y, 0, x + dx, y, r),
+            c = colors[i % colors.length];
+          a.addColorStop(0, c + alpha);
+          a.addColorStop(1, c + "00");
+          g.fillStyle = a;
+          g.fillRect(x + dx - r, y - r, r * 2, r * 2);
+        }
+      }
+    };
+    cloud(150, 0.3, 190, ["#4a2aa8", "#2a4ab8", "#7a2a98"], "1c");
+    cloud(260, 0.13, 100, ["#b06ae0", "#ff9ad0", "#8fb0ff", "#ffd9a8"], "26");
+    cloud(200, 0.055, 52, ["#fff0d8", "#ffe0f0", "#e0e8ff"], "30");
+    // Veines sombres de poussière.
+    cloud(150, 0.04, 60, ["#0a0618", "#160a26"], "66");
+    for (let i = 0; i < 9000; i++) {
+      const near = Math.random() < 0.72,
+        x = Math.random() * w,
+        y = near ? band(x) + gauss() * h * 0.2 : Math.random() * h;
+      g.fillStyle = `rgba(${230 + Math.random() * 25},${225 + Math.random() * 30},255,${0.15 + Math.random() * 0.6})`;
+      g.fillRect(x, y, 1, 1);
+    }
   });
 }
 

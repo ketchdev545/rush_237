@@ -6,7 +6,7 @@ import "./style.css";
 
 const title = "RUSH 237 • Course arcade";
 const description =
-  "Courses arcade à Kribi, Douala et Yaoundé, en solo ou entre amis.";
+  "Courses arcade à Kribi, Douala, Yaoundé, sous l’océan et dans l’espace, en solo ou entre amis.";
 
 export const metadata = {
   // Sur Vercel, l’adresse du site est détectée automatiquement.

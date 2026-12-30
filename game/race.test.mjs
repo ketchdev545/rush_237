@@ -7,17 +7,31 @@ import {
   generate,
   pilot,
   ranking,
+  at,
   danger,
+  forkAt,
+  forks,
+  garage,
+  half,
   length,
+  shift,
+  tracks,
   RAIL,
 } from "./race.mjs";
 import { decode, encode, full } from "./net.mjs";
 import { Room } from "./room.mjs";
 
 const race = (survival = false) => {
-  const s = start([pilot("a", "A", 0), pilot("b", "B", 1)], 0, survival);
+  const s = start(
+    [
+      pilot("a", "A", 0, false, { aid: 0 }),
+      pilot("b", "B", 1, false, { aid: 0 }),
+    ],
+    0,
+    survival,
+  );
   s.t = 1;
-  s.items = [{ id: 0, z: 1e6, x: 0, type: "cone" }];
+  s.items = [{ id: 0, z: 1e6, x: 0, type: "cone", road: 0 }];
   s.cars[0].x = -3;
   s.cars[1].x = 3;
   return s;
@@ -28,19 +42,100 @@ const tick = (s, n = 1, keys = {}) => {
 const seen = (s, kind, id) =>
   s.events.some((e) => e.kind === kind && (!id || e.c === id));
 
-test("Même tirage pour une partie, au moins deux voies libres", () => {
-  const items = generate(237, 3200);
-  assert.deepEqual(items, generate(237, 3200));
-  assert.notDeepEqual(items, generate(238, 3200));
-  assert.equal(new Set(items.map((i) => i.id)).size, items.length);
-  for (const item of items.filter(danger)) {
-    const lanes = new Set(
-      items
-        .filter((i) => danger(i) && Math.abs(i.z - item.z) < 5)
-        .map((i) => Math.round((i.x + 5.4) / 3.6)),
-    );
-    assert.ok(lanes.size <= 2);
+test("Même tirage pour une partie, passage libre sur chaque voie", () => {
+  for (const track of tracks.keys())
+    for (const seed of [237, 238, 239]) {
+      const race = { seed, track, level: 2 },
+        items = generate(race, 0, 3200);
+      assert.deepEqual(items, generate(race, 0, 3200));
+      assert.equal(new Set(items.map((i) => i.id)).size, items.length);
+      for (const item of items) {
+        const fork = forkAt(track, item.z);
+        assert.equal(!!fork, item.road > 0, `objet mal placé à ${item.z}`);
+        assert.ok(Math.abs(item.x) < half(track, item.z, item.road) - 1);
+      }
+      for (const item of items.filter(danger)) {
+        const lanes = new Set(
+          items
+            .filter(
+              (i) =>
+                danger(i) && i.road === item.road && Math.abs(i.z - item.z) < 5,
+            )
+            .map((i) => Math.round(item.road ? i.x / 3.4 : (i.x + 5.4) / 3.6)),
+        );
+        assert.ok(lanes.size <= (item.road ? 1 : 2));
+      }
+    }
+});
+
+test("Routes divisées : raccords continus, choix par la position", () => {
+  for (const track of tracks.keys())
+    for (const f of forks[track])
+      for (const road of [1, 2]) {
+        const jump = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+        assert.ok(
+          jump(
+            at(track, f.from - 0.01, shift(road)),
+            at(track, f.from + 0.01, 0, road),
+          ) < 0.1,
+        );
+        assert.ok(
+          jump(
+            at(track, f.to - 0.01, 0, road),
+            at(track, f.to + 0.01, shift(road)),
+          ) < 0.1,
+        );
+        const s = race();
+        s.track = track;
+        s.cars[1].z = -300;
+        Object.assign(s.cars[0], { z: f.from - 6, x: shift(road), v: 40 });
+        tick(s, 30);
+        assert.equal(s.cars[0].road, road);
+        while (s.cars[0].z < f.to + 5) tick(s);
+        assert.equal(s.cars[0].road, 0);
+      }
+});
+
+test("Deux voitures sur deux voies différentes ne se touchent pas", () => {
+  const s = race(),
+    f = forks[0][0];
+  Object.assign(s.cars[0], { z: f.from + 90, x: 0, road: 1, v: 40 });
+  Object.assign(s.cars[1], { z: f.from + 90, x: 0, road: 2, v: 40 });
+  tick(s, 30);
+  assert.ok(!seen(s, "hit"));
+});
+
+test("Conduite assistée : la voiture suit la route sans toucher au volant", () => {
+  for (const track of tracks.keys()) {
+    const s = start([pilot("a", "A", 0), pilot("b", "B", 1)], track);
+    s.items = [{ id: 0, z: 1e6, x: 0, type: "cone", road: 0 }];
+    s.cars[1].z = -500;
+    let scraped = 0;
+    while (s.cars[0].z < 1600) {
+      step(s, {});
+      if (s.cars[0].scrape) scraped++;
+      assert.ok(s.t < 60);
+    }
+    assert.ok(scraped < 60, `${tracks[track]} : ${scraped} images au contact`);
   }
+});
+
+test("Chaque voiture a ses qualités, le 4x4 bouscule le prototype", () => {
+  const run = (kind) => {
+    const s = race();
+    s.cars[0].kind = kind;
+    s.cars[1].z = -500;
+    tick(s, 900);
+    return s.cars[0].z;
+  };
+  const times = garage.map((_, i) => run(i));
+  assert.ok(Math.max(...times) / Math.min(...times) < 1.1);
+  const s = race(),
+    [a, b] = s.cars;
+  Object.assign(a, { x: 0, v: 40, kind: 2 });
+  Object.assign(b, { x: 0, z: 4.3, v: 12, kind: 3 });
+  tick(s);
+  assert.ok(b.v - 12 > 40 - a.v);
 });
 
 test("Deux tours et ordre d’arrivée", () => {
@@ -114,8 +209,8 @@ test("Obstacles : la barrière vole, le rocher arrête, le cône ne coûte rien"
       a = s.cars[0];
     a.v = 48;
     a.z = 400;
-    s.items = [{ id: 7, z: 403, x: a.x, type }];
-    s.items.push({ id: 8, z: 1e6, x: 0, type: "cone" });
+    s.items = [{ id: 7, z: 403, x: a.x, type, road: 0 }];
+    s.items.push({ id: 8, z: 1e6, x: 0, type: "cone", road: 0 });
     tick(s, 3);
     assert.ok(seen(s, "crash", "a"), type);
     return { v: a.v, hp: a.hp, gone: !!s.gone[7] };
@@ -135,8 +230,8 @@ test("Élimination définitive en survie, réparation en sprint", () => {
     a.hp = 2;
     a.v = 48;
     s.items = [
-      { id: 1, z: 3, x: a.x, type: "rock" },
-      { id: 2, z: 1e6, x: 0, type: "cone" },
+      { id: 1, z: 3, x: a.x, type: "rock", road: 0 },
+      { id: 2, z: 1e6, x: 0, type: "cone", road: 0 },
     ];
     tick(s, 20);
     assert.ok(seen(s, "wreck", "a"));
@@ -157,8 +252,9 @@ test("Stock limité à trois, sélection et usage unique", () => {
     z,
     type: "power",
     p,
+    road: 0,
   }));
-  s.items.push({ id: 9, z: 1e6, x: 0, type: "cone" });
+  s.items.push({ id: 9, z: 1e6, x: 0, type: "cone", road: 0 });
   tick(s, 40);
   assert.deepEqual(a.stock, [0, 1, 2]);
   tick(s, 2, { a: { fire: 1 } });
@@ -184,7 +280,7 @@ test("Fusée, mine, onde et bouclier", () => {
 test("Départ canon récompensé, nitro tenu trop tôt sanctionné", () => {
   const go = (from) => {
     const s = start([pilot("a", "A", 0), pilot("b", "B", 1)]);
-    s.items = [{ id: 0, z: 1e6, x: 0, type: "cone" }];
+    s.items = [{ id: 0, z: 1e6, x: 0, type: "cone", road: 0 }];
     while (s.t < 1) step(s, { a: { nitro: s.t > from && s.t < 0.02 } });
     return s.cars[0].z;
   };

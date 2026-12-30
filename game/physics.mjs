@@ -3,17 +3,139 @@
 // Repère de piste : x en travers (vers la droite), z vers l’avant.
 //   v    vitesse le long du capot        dx   vitesse latérale sur la piste
 //   yaw  cap par rapport à la piste      spin rotation subie après un choc
-import { clamp, curve, paths, wrap, RAIL } from "./track.mjs";
+import { clamp, forkAhead, gapX, node, settle } from "./track.mjs";
 
 export const HALF_W = 1.02;
 export const HALF_L = 2.22;
 const INERTIA = 2.9; // moment d’inertie divisé par la masse
 const MAX_YAW = 1.05;
 
-export const TOP_SPEED = 57;
-const NITRO_SPEED = 20;
+export const TOP_SPEED = 55;
+const NITRO_SPEED = 18;
 
-export const cornerSpeed = (k) => 0.98 / Math.max(0.001, Math.abs(k));
+// Voitures : quelques pour cent d’écart, chacune a son usage.
+//   speed vitesse, accel reprise, turn direction, armor solidité, mass masse
+export const garage = [
+  {
+    name: "Panthère",
+    type: "Coupé",
+    speed: 1,
+    accel: 1,
+    turn: 1,
+    armor: 1,
+    mass: 1,
+  },
+  {
+    name: "Taxi 237",
+    type: "Berline",
+    speed: 0.975,
+    accel: 1.04,
+    turn: 1.1,
+    armor: 1.1,
+    mass: 1.1,
+  },
+  {
+    name: "Lion",
+    type: "4x4",
+    speed: 0.965,
+    accel: 1.05,
+    turn: 0.96,
+    armor: 1.4,
+    mass: 1.4,
+  },
+  {
+    name: "Flèche",
+    type: "Prototype",
+    speed: 1.035,
+    accel: 1,
+    turn: 1.05,
+    armor: 0.75,
+    mass: 0.82,
+  },
+  {
+    name: "Clando",
+    type: "Minibus",
+    speed: 0.955,
+    accel: 0.95,
+    turn: 0.93,
+    armor: 1.6,
+    mass: 1.65,
+  },
+  {
+    name: "Baroudeur",
+    type: "Buggy",
+    speed: 0.98,
+    accel: 1.12,
+    turn: 1.08,
+    armor: 0.9,
+    mass: 0.85,
+  },
+];
+
+// Aides à la conduite, de la plus libre à la plus assistée.
+//   follow part du virage suivie toute seule   turn force du volant
+//   back   retour en ligne droite              spin effet des chocs sur le cap
+//   guard  retenue avant la glissière          soft  coût des contacts
+export const aids = [
+  {
+    name: "Libre",
+    follow: 0.12,
+    turn: 1.08,
+    back: 2,
+    spin: 1,
+    guard: 0,
+    soft: 1,
+  },
+  {
+    name: "Normale",
+    follow: 0.62,
+    turn: 0.98,
+    back: 2.7,
+    spin: 0.6,
+    guard: 0.5,
+    soft: 0.75,
+  },
+  {
+    name: "Assistée",
+    follow: 0.94,
+    turn: 0.86,
+    back: 3.3,
+    spin: 0.3,
+    guard: 1,
+    soft: 0.5,
+  },
+];
+// Douceur de la direction : vitesse de réponse et amplitude.
+export const feels = [
+  { name: "Douce", rate: 5.5, gain: 0.8 },
+  { name: "Normale", rate: 8, gain: 1 },
+  { name: "Vive", rate: 11, gain: 1.15 },
+];
+const aidOf = (c) => aids[c.aid] ?? aids[1];
+
+// Vitesse que la voiture tient dans un virage de courbure k.
+export const cornerSpeed = (c, k) => {
+  const aid = aidOf(c);
+  return (
+    (aid.turn * (garage[c.kind]?.turn ?? 1) * 0.92) /
+    Math.max(0.0005, Math.abs(k) * (1 - aid.follow))
+  );
+};
+
+// Volant à donner pour tenir un cap (yaw) dans un virage de courbure k.
+export function hold(c, k, yaw) {
+  const aid = aidOf(c),
+    spec = garage[c.kind] ?? garage[0];
+  return clamp(
+    (k * c.v * (1 - aid.follow) +
+      aid.back * c.yaw +
+      (yaw - c.yaw) * 3.4 -
+      c.spin * aid.spin) /
+      (aid.turn * spec.turn),
+    -1,
+    1,
+  );
+}
 
 // Avance une voiture d’un pas de temps. Fonction pure vis-à-vis des autres
 // voitures : le client s’en sert aussi pour prédire sa propre trajectoire.
@@ -31,8 +153,11 @@ export function drive(c, input, s, dt, emit = () => {}) {
   ])
     c[timer] = Math.max(0, c[timer] - dt);
 
-  const node = paths[s.track][wrap(Math.floor(c.z))],
-    k = node.k,
+  const here = node(s.track, c.z, c.road),
+    { k, w } = here,
+    aid = aidOf(c),
+    feel = feels[c.feel] ?? feels[1],
+    spec = garage[c.kind] ?? garage[0],
     dir = clamp(input.dir || 0, -1, 1),
     drift = !!(input.brake && Math.abs(dir) > 0.3 && c.v > 21);
   c.brake = !!input.brake;
@@ -40,74 +165,114 @@ export function drive(c, input, s, dt, emit = () => {}) {
   c.nitro =
     !!(c.turbo || (input.nitro && c.boost > 0)) && !c.stall && c.hit < 0.25;
   c.boost = clamp(
-    c.boost + dt * (c.nitro && !c.turbo ? -28 : drift ? 21 : 1.8),
+    c.boost + dt * (c.nitro && !c.turbo ? -26 : drift ? 21 : 2.4),
     0,
     100,
   );
 
   // Moteur : couple fort à bas régime, qui s’épuise vers la vitesse maximale.
   const top =
-    (s.survival ? Math.min(74, 42 + Math.max(0, s.t) * 0.3) : TOP_SPEED) +
+    (s.survival ? Math.min(68, 40 + Math.max(0, s.t) * 0.24) : TOP_SPEED) *
+      (s.tempo ?? 1) *
+      spec.speed +
     (c.nitro ? NITRO_SPEED : 0) +
-    (c.draft || 0) * 4.5 +
+    (c.draft || 0) * 4 +
     (c.pace || 0);
   let accel;
   if (input.brake) {
     const floor = drift ? 26 : 9;
-    accel = c.v > floor ? (drift ? -21 : -36) : 7;
+    accel = c.v > floor ? (drift ? -19 : -34) : 7;
   } else {
     const ratio = c.v / top;
     accel =
       ratio < 1
-        ? (c.nitro ? 34 : 21) * (1 - ratio ** 2.2) + 0.6
-        : -11 * (ratio - 1) - 5;
+        ? (c.nitro ? 32 : 20) * spec.accel * (1 - ratio ** 2.2) + 0.6
+        : -11 * (ratio - 1) - 4;
     if (c.stall) accel *= 0.25;
   }
-  accel -= node.slope * 6;
+  accel -= here.slope * 5;
   c.v = Math.max(0, c.v + accel * dt);
 
-  // Direction : la réponse est vive à basse vitesse, plus lourde à haute vitesse.
-  c.steer +=
-    (dir - c.steer) * Math.min(1, dt * (10.5 - Math.min(3.5, c.v / 20)));
-  const control = 1 - 0.55 * Math.min(1, c.hit / 0.5);
+  // Direction progressive : elle monte en douceur et revient vite au centre.
+  const easing = Math.abs(dir) > Math.abs(c.steer) ? feel.rate : feel.rate + 3;
+  c.steer += (dir - c.steer) * Math.min(1, dt * easing);
+  const control = 1 - 0.5 * aid.soft * Math.min(1, c.hit / 0.5);
   const turn =
-    c.steer * (drift ? 1.46 : 1.04) * Math.min(1, c.v / 11) * control;
-  const travel = (c.v * Math.cos(c.yaw)) / clamp(1 - c.x * k, 0.72, 1.32);
+    c.steer *
+    aid.turn *
+    spec.turn *
+    feel.gain *
+    (drift ? 1.4 : 1) *
+    Math.min(1, c.v / 11) *
+    control;
+  const travel =
+    (c.v * Math.cos(c.yaw)) / (here.s * clamp(1 - c.x * k, 0.7, 1.35));
   c.spin *= Math.exp(-dt * (c.slide ? 1.5 : 3.6));
-  c.yaw += dt * (turn - k * travel - 1.95 * c.yaw + c.spin);
+  c.yaw +=
+    dt *
+    (turn -
+      k * travel * here.s * (1 - aid.follow) -
+      aid.back * c.yaw +
+      c.spin * aid.spin);
+
+  if (aid.guard) {
+    // Près du bord, la voiture se remet d’elle-même parallèle à la route.
+    const side = Math.sign(c.x),
+      near = clamp((Math.abs(c.x) - (w - 3.1)) / 1.5, 0, 1) * aid.guard;
+    if (near) {
+      if (c.yaw * side > 0) c.yaw *= 1 - Math.min(1, near * dt * 13);
+      if (dir * side <= 0) c.yaw -= side * near * 0.32 * dt;
+    }
+    // Avant une division, elle s’écarte du séparateur.
+    if (!c.road && Math.abs(c.x) < 2.6 && forkAhead(s.track, c.z, 60)) {
+      const way = Math.abs(dir) > 0.3 ? Math.sign(dir) : side || 1;
+      c.yaw += way * (2.6 - Math.abs(c.x)) * 0.34 * aid.guard * dt;
+    }
+  }
   if (Math.abs(c.yaw) > MAX_YAW) {
     c.yaw = Math.sign(c.yaw) * MAX_YAW;
     c.spin *= 0.5;
   }
 
   // Adhérence : la vitesse latérale rejoint plus ou moins vite le cap.
-  const grip = c.slide ? 2.2 : drift ? 3.5 : c.hit ? 5.2 : 9;
+  const grip = c.slide ? 2.4 : drift ? 3.5 : c.hit ? 5.5 : 9;
   c.dx += (Math.sin(c.yaw) * c.v - c.dx) * Math.min(1, dt * grip);
   c.x += c.dx * dt;
   c.z += travel * dt;
-  rail(c, dt, emit);
+  // Entrée dans une division : trop au milieu, on heurte le séparateur.
+  if (settle(c, s.track)) {
+    c.lane = undefined;
+    const miss = 1.1 - (node(s.track, c.z, c.road).w - Math.abs(c.x));
+    if (miss > 0 && c.x * (c.road === 1 ? 1 : -1) > 0) {
+      const loss = Math.min(1, miss) * c.v * 0.22 * aid.soft;
+      c.v -= loss;
+      if (loss > 1)
+        emit("rail", c, loss, c.road === 1 ? HALF_W : -HALF_W, HALF_L);
+    }
+  }
+  rail(c, node(s.track, c.z, c.road).w, aid, dt, emit);
 }
 
 // Contact avec la glissière. Le coin de la voiture le plus proche touche le
 // premier, ce qui la fait pivoter. La violence dépend de l’angle d’arrivée.
-function rail(c, dt, emit) {
+function rail(c, width, aid, dt, emit) {
   const side = Math.sign(c.x),
     reach = Math.cos(c.yaw) * HALF_W + Math.abs(Math.sin(c.yaw)) * HALF_L,
-    limit = RAIL - reach;
+    limit = Math.max(0.4, width - reach);
   if (Math.abs(c.x) <= limit) return;
   c.x = side * limit;
   const nose = Math.abs(c.yaw) < 0.03 ? 0 : c.yaw * side > 0 ? 1 : -1,
     rz = nose * HALF_L * Math.cos(c.yaw),
     speed = (c.dx + c.spin * rz) * side;
   c.scrape = 0.12;
-  c.v = Math.max(0, c.v - Math.max(0, c.v - 14) * 0.42 * dt);
+  c.v = Math.max(0, c.v - Math.max(0, c.v - 14) * 0.42 * aid.soft * dt);
   if (speed <= 0) return;
   const j = ((speed > 3 ? 1.32 : 1) * speed) / (1 + (rz * rz) / INERTIA);
   c.dx -= side * j;
   c.spin = clamp(c.spin - (side * j * rz) / INERTIA, -4, 4);
   // Le cap se réaligne en partie sur la tôle.
   c.yaw *= 1 - Math.min(0.4, speed * 0.03);
-  c.v = Math.max(0, c.v - 0.55 * j);
+  c.v = Math.max(0, c.v - 0.55 * aid.soft * j);
   if (speed > 2.6) emit("rail", c, speed, side * HALF_W, nose * HALF_L);
 }
 
@@ -139,11 +304,11 @@ const support = (c, nx, nz) => {
 };
 
 // Choc entre deux voitures : boîtes orientées, impulsion au point de contact,
-// frottement et mise en rotation. Renvoie la violence du choc ou 0.
+// frottement et mise en rotation. Renvoie la violence subie par chacune ou null.
 export function collide(a, b, emit = () => {}) {
-  const dx = b.x - a.x,
+  const dx = gapX(a, b),
     dz = b.z - a.z;
-  if (Math.abs(dz) > 5 || Math.abs(dx) > 5) return 0;
+  if (Math.abs(dz) > 5 || Math.abs(dx) > 5) return null;
   let depth = Infinity,
     nx = 0,
     nz = 0,
@@ -165,7 +330,7 @@ export function collide(a, b, emit = () => {}) {
       }
       const gap = dx * ax + dz * az,
         over = reach - Math.abs(gap);
-      if (over <= 0) return 0;
+      if (over <= 0) return null;
       if (over < depth) {
         depth = over;
         const sign = gap >= 0 ? 1 : -1;
@@ -175,16 +340,20 @@ export function collide(a, b, emit = () => {}) {
       }
     }
   }
-  // Séparation des deux voitures, moitié chacune.
-  a.x -= nx * depth * 0.5;
-  b.x += nx * depth * 0.5;
-  a.z -= nz * depth * 0.5;
-  b.z += nz * depth * 0.5;
+  // Séparation : la plus légère recule davantage.
+  const wa = 1 / (garage[a.kind]?.mass ?? 1),
+    wb = 1 / (garage[b.kind]?.mass ?? 1),
+    part = wa / (wa + wb);
+  a.x -= nx * depth * part;
+  b.x += nx * depth * (1 - part);
+  a.z -= nz * depth * part;
+  b.z += nz * depth * (1 - part);
 
   // Point de contact, relatif au centre de chaque voiture.
   const tip = owner === a ? support(b, -nx, -nz) : support(a, nx, nz),
-    ra = owner === a ? { x: b.x - a.x + tip.x, z: b.z - a.z + tip.z } : tip,
-    rb = owner === a ? tip : { x: a.x - b.x + tip.x, z: a.z - b.z + tip.z };
+    apart = gapX(a, b),
+    ra = owner === a ? { x: apart + tip.x, z: b.z - a.z + tip.z } : tip,
+    rb = owner === a ? tip : { x: tip.x - apart, z: a.z - b.z + tip.z };
   const speed = (c, r) => [
     c.dx + c.spin * r.z,
     c.v * Math.cos(c.yaw) - c.spin * r.x,
@@ -194,45 +363,49 @@ export function collide(a, b, emit = () => {}) {
     vx = bx - ax,
     vz = bz - az,
     closing = -(vx * nx + vz * nz);
-  if (closing <= 0) return 0;
+  if (closing <= 0) return null;
   const lever = (r, x, z) => x * r.z - z * r.x,
     la = lever(ra, nx, nz),
     lb = lever(rb, nx, nz),
     j =
       ((closing > 6 ? 1.22 : 1.4) * closing) /
-      (2 + (la * la + lb * lb) / INERTIA);
+      (wa + wb + (la * la * wa + lb * lb * wb) / INERTIA);
   // Frottement des tôles, perpendiculaire au choc.
   const tx = -nz,
     tz = nx,
     slip = vx * tx + vz * tz,
     ta = lever(ra, tx, tz),
     tb = lever(rb, tx, tz),
-    f = clamp(-slip / (2 + (ta * ta + tb * tb) / INERTIA), -0.32 * j, 0.32 * j);
-  const push = (c, sign, r) => {
-    const px = sign * (nx * j + tx * f),
-      pz = sign * (nz * j + tz * f);
+    f = clamp(
+      -slip / (wa + wb + (ta * ta * wa + tb * tb * wb) / INERTIA),
+      -0.32 * j,
+      0.32 * j,
+    );
+  const push = (c, weight, r) => {
+    const px = weight * (nx * j + tx * f),
+      pz = weight * (nz * j + tz * f);
     c.dx += px;
     c.v = Math.max(0, c.v + pz / Math.max(0.5, Math.cos(c.yaw)));
     c.spin = clamp(c.spin + lever(r, px, pz) / INERTIA, -4.2, 4.2);
   };
-  push(a, -1, ra);
-  push(b, 1, rb);
+  push(a, -wa, ra);
+  push(b, wb, rb);
   if (j > 1.2)
-    for (const [c, r] of [
-      [a, ra],
-      [b, rb],
+    for (const [c, r, power] of [
+      [a, ra, j * wa],
+      [b, rb, j * wb],
     ]) {
       const s = Math.sin(c.yaw),
         o = Math.cos(c.yaw);
       emit(
         "hit",
         c,
-        j,
+        power,
         clamp(r.x * o - r.z * s, -HALF_W, HALF_W),
         clamp(r.x * s + r.z * o, -HALF_L, HALF_L),
       );
     }
-  return j;
+  return [j * wa, j * wb];
 }
 
 // Obstacles : masse rapportée à une voiture, demi-largeur et dégâts maximaux.
@@ -248,24 +421,28 @@ export const obstacles = {
 // Choc contre un obstacle situé à « off » mètres du centre de la voiture.
 // Renvoie la perte de vitesse brute, avant application des dégâts.
 export function strike(c, type, off) {
-  const o = obstacles[type];
+  const o = obstacles[type],
+    { soft } = aidOf(c),
+    mass = o.mass / (garage[c.kind]?.mass ?? 1);
   if (type === "oil") {
-    c.slide = 1.25;
+    c.slide = 0.6 + 0.6 * soft;
     c.spin = clamp(c.spin + (c.steer || (off > 0 ? -1 : 1)) * 2.6, -3.4, 3.4);
     return 0;
   }
   if (type === "hole") {
-    const loss = c.v * 0.09;
+    const loss = c.v * 0.09 * soft;
     c.v -= loss;
     c.spin += off > 0 ? 0.7 : -0.7;
     return Math.max(2, loss);
   }
   const side = clamp(off / (o.half + HALF_W), -1, 1),
-    loss = ((1.1 * c.v * o.mass) / (1 + o.mass)) * (1 - 0.55 * Math.abs(side));
+    loss =
+      ((1.1 * c.v * mass) / (1 + mass)) *
+      (1 - 0.55 * Math.abs(side)) *
+      (0.5 + 0.5 * soft);
   c.v = Math.max(0, c.v - loss);
   // Un choc décalé dévie la voiture et la fait pivoter vers l’obstacle.
   c.dx -= side * loss * 0.32;
   c.spin = clamp(c.spin + side * loss * 0.13, -3.6, 3.6);
   return loss;
 }
-export { curve };

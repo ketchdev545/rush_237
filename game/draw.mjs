@@ -1,11 +1,44 @@
 // Rendu 3D de la course : caméra, voitures, objets, effets et qualité adaptative.
 import * as T from "three";
-import { at, clamp, hues, paints, position, seek, HALF_L } from "./race.mjs";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import {
+  at,
+  clamp,
+  half,
+  hues,
+  node,
+  paints,
+  position,
+  seek,
+  HALF_L,
+} from "./race.mjs";
 import { world } from "./scenery.mjs";
 import { Car } from "./car.mjs";
 import { Effects } from "./effects.mjs";
 import { powerIcons } from "./icons.mjs";
 import { basic, box, glowMap, halo, mesh, texture } from "./art.mjs";
+
+// Emplacement de la voiture présentée au menu, en mètres après le départ.
+const STAND = 92;
+// Obstacles habillés selon le circuit.
+const skins = {
+  3: {
+    rock: "urchin",
+    tyre: "jelly",
+    barrier: "crates",
+    cone: "buoy",
+    oil: "ink",
+    hole: "crater",
+  },
+  4: {
+    rock: "asteroid",
+    tyre: "drone",
+    barrier: "wreckage",
+    cone: "beacon",
+    oil: "plasma",
+    hole: "rift",
+  },
+};
 
 // Modèles des objets posés sur la piste.
 function props(flare) {
@@ -143,6 +176,233 @@ function props(flare) {
   mesh(cone, new T.CylinderGeometry(0.05, 0.22, 0.74, 12), orange, 0, 0.42, 0);
   mesh(cone, new T.CylinderGeometry(0.112, 0.155, 0.17, 12), white, 0, 0.47, 0);
 
+  // Accélérateur au sol : chevrons lumineux.
+  const boost = (list.boost = new T.Group()),
+    arrows = texture(128, 256, (c) => {
+      const f = c.createLinearGradient(0, 256, 0, 0);
+      f.addColorStop(0, "#c2ff3022");
+      f.addColorStop(1, "#c2ff30cc");
+      c.fillStyle = f;
+      c.fillRect(0, 0, 128, 256);
+      c.strokeStyle = "#f6ffd8";
+      c.lineWidth = 20;
+      for (let i = 0; i < 3; i++) {
+        c.beginPath();
+        c.moveTo(18, 92 + i * 74);
+        c.lineTo(64, 42 + i * 74);
+        c.lineTo(110, 92 + i * 74);
+        c.stroke();
+      }
+    });
+  mesh(
+    boost,
+    new T.PlaneGeometry(3.3, 6),
+    basic("#ffffff", { map: arrows, transparent: true, depthWrite: false }),
+    0,
+    0.05,
+  ).rotation.x = -Math.PI / 2;
+  for (const x of [-1.75, 1.75])
+    box(boost, basic("#c2ff30"), x, 0.09, 0, 0.12, 0.12, 6);
+  halo(boost, flare, "#c2ff30", 0, 0.5, 0, 6, 2.4, 0.45);
+
+  // ---------- Fond marin ----------
+  const urchin = (list.urchin = new T.Group()),
+    spiky = lit("#3a2458"),
+    quill = new T.ConeGeometry(0.07, 0.95, 5);
+  mesh(urchin, new T.IcosahedronGeometry(0.72, 2), spiky, 0, 0.62);
+  const quills = [];
+  for (let i = 0; i < 46; i++) {
+    const y = 1 - (i / 45) * 1.7,
+      r = Math.sqrt(Math.max(0, 1 - y * y)),
+      a = i * 2.4,
+      way = new T.Vector3(Math.cos(a) * r, y, Math.sin(a) * r),
+      q = quill.clone();
+    q.applyQuaternion(
+      new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), way),
+    );
+    q.translate(way.x * 1.02, 0.62 + way.y * 1.02, way.z * 1.02);
+    quills.push(q);
+  }
+  mesh(urchin, mergeGeometries(quills), lit("#7a4ab0"));
+
+  const jelly = (list.jelly = new T.Group()),
+    ghost = basic("#ff8ae0", {
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+      side: T.DoubleSide,
+      blending: T.AdditiveBlending,
+    });
+  mesh(jelly, new T.SphereGeometry(0.92, 16, 9, 0, 7, 0, 1.65), ghost, 0, 1.15);
+  mesh(jelly, new T.SphereGeometry(0.5, 12, 7, 0, 7, 0, 1.65), ghost, 0, 1.15);
+  for (let i = 0; i < 8; i++)
+    box(
+      jelly,
+      ghost,
+      Math.cos(i * 0.785) * 0.55,
+      0.6,
+      Math.sin(i * 0.785) * 0.55,
+      0.05,
+      1.1,
+      0.05,
+    );
+  halo(jelly, flare, "#ff8ae0", 0, 1.2, 0, 3.6, 3.6, 0.7);
+
+  const crates = (list.crates = new T.Group()),
+    wood = lit("#a8794a"),
+    brace = lit("#6b4a2c");
+  for (const [x, y, s, a] of [
+    [-0.62, 0.42, 0.84, 0.1],
+    [0.56, 0.46, 0.92, -0.2],
+    [-0.05, 1.26, 0.76, 0.3],
+  ]) {
+    const g = new T.Group();
+    g.position.set(x, y, 0);
+    g.rotation.y = a;
+    box(g, wood, 0, 0, 0, s, s, s);
+    for (const e of [-1, 1]) {
+      box(g, brace, 0, e * s * 0.42, 0, s * 1.06, 0.1, s * 1.06);
+      box(g, brace, e * s * 0.45, 0, 0, 0.1, s, s * 1.05);
+    }
+    crates.add(g);
+  }
+
+  const buoy = (list.buoy = new T.Group());
+  mesh(buoy, new T.SphereGeometry(0.3, 12, 8), orange, 0, 0.55);
+  mesh(buoy, new T.TorusGeometry(0.3, 0.05, 6, 16), white, 0, 0.55).rotation.x =
+    Math.PI / 2;
+  box(buoy, dark, 0, 0.14, 0, 0.05, 0.3, 0.05);
+  mesh(buoy, new T.SphereGeometry(0.09, 8, 6), basic("#ffe25a"), 0, 0.92);
+
+  const slick = (name, colors, glow) => {
+    const g = (list[name] = new T.Group());
+    [
+      [0, 0, 1.35],
+      [0.8, 0.5, 0.7],
+      [-0.8, -0.6, 0.6],
+    ].forEach(([x, z, r], i) => {
+      const m = mesh(
+        g,
+        new T.CylinderGeometry(r, r, 0.012, 24),
+        basic(colors[i], { transparent: true, opacity: 0.85 }),
+        x,
+        0.03 + i * 0.004,
+        z,
+      );
+      m.scale.z = 1.25;
+    });
+    if (glow) halo(g, flare, glow, 0, 0.4, 0, 4.6, 2, 0.6);
+  };
+  slick("ink", ["#120a26", "#1e1040", "#0a0618"]);
+  slick("plasma", ["#6a2aff", "#c04aff", "#2f6aff"], "#a56aff");
+  const pit = (name, rimColor, core, glow) => {
+    const g = (list[name] = new T.Group());
+    for (const x of [-0.85, 0.85]) {
+      mesh(
+        g,
+        new T.TorusGeometry(0.5, 0.13, 6, 16),
+        lit(rimColor),
+        x,
+        0.03,
+        x * 0.5,
+      ).rotation.x = Math.PI / 2;
+      mesh(
+        g,
+        new T.CylinderGeometry(0.47, 0.47, 0.012, 14),
+        basic(core),
+        x,
+        0.036,
+        x * 0.5,
+      );
+      if (glow) halo(g, flare, glow, x, 0.2, x * 0.5, 1.9, 1, 0.8);
+    }
+  };
+  pit("crater", "#a8986e", "#2a4a50");
+  pit("rift", "#5a4ad0", "#0a0420", "#7a5aff");
+
+  // ---------- Espace ----------
+  const asteroid = (list.asteroid = new T.Group()),
+    crusty = lit("#8a7f98", { flatShading: true });
+  for (const [x, y, z, r] of [
+    [0, 0.8, 0, 1.05],
+    [0.7, 0.4, 0.35, 0.55],
+    [-0.6, 1.2, -0.2, 0.5],
+  ])
+    mesh(
+      asteroid,
+      new T.DodecahedronGeometry(r, 0),
+      crusty,
+      x,
+      y,
+      z,
+    ).rotation.set(x * 3, y * 5, z * 4);
+  halo(asteroid, flare, "#ff8a4a", 0, 0.2, 0, 3.6, 1.6, 0.6);
+
+  const drone = (list.drone = new T.Group());
+  mesh(drone, new T.SphereGeometry(0.5, 14, 10), white, 0, 1);
+  mesh(drone, new T.TorusGeometry(0.85, 0.09, 6, 24), dark, 0, 1).rotation.x =
+    Math.PI / 2;
+  mesh(drone, new T.SphereGeometry(0.2, 10, 8), basic("#ff3b5c"), 0, 1.05, 0.4);
+  for (let i = 0; i < 4; i++) {
+    const a = i * 1.57 + 0.78;
+    box(
+      drone,
+      dark,
+      Math.cos(a) * 0.62,
+      1,
+      Math.sin(a) * 0.62,
+      0.14,
+      0.14,
+      0.14,
+    );
+    halo(
+      drone,
+      flare,
+      "#5fe6ff",
+      Math.cos(a) * 0.85,
+      0.72,
+      Math.sin(a) * 0.85,
+      0.8,
+      0.8,
+      0.9,
+    );
+  }
+
+  const wreckage = (list.wreckage = new T.Group()),
+    panel = lit("#2f5ac0"),
+    steel = lit("#c3c9d8");
+  for (const [x, y, a] of [
+    [-0.62, 0.72, 0.35],
+    [0.6, 0.85, -0.25],
+  ]) {
+    const m = box(wreckage, panel, x, y, 0, 1.15, 1.2, 0.07);
+    m.rotation.z = a;
+    for (const e of [-0.28, 0, 0.28]) {
+      const l = box(
+        wreckage,
+        steel,
+        x + e * Math.cos(a),
+        y + e * Math.sin(a),
+        0.045,
+        0.03,
+        1.2,
+        0.03,
+      );
+      l.rotation.z = a;
+    }
+  }
+  box(wreckage, steel, 0, 0.75, -0.1, 0.5, 0.6, 0.5).rotation.set(
+    0.3,
+    0.4,
+    0.2,
+  );
+  halo(wreckage, flare, "#ffb04a", 0, 1.2, 0.1, 2, 2, 0.7);
+
+  const beacon = (list.beacon = new T.Group());
+  mesh(beacon, new T.OctahedronGeometry(0.3), basic("#ff5fd0"), 0, 0.6);
+  box(beacon, dark, 0, 0.1, 0, 0.36, 0.12, 0.36);
+  halo(beacon, flare, "#ff5fd0", 0, 0.6, 0, 1.7, 1.7, 0.9);
+
   const shot = (list.shot = new T.Group());
   mesh(
     shot,
@@ -263,12 +523,24 @@ function build(canvas) {
     rim.intensity = mood.rim[1];
   }
 
-  function place(o, t, z, x, dy = 0) {
-    const p = at(t, z, x);
+  // Voiture d’un pilote ; elle est refaite s’il change de modèle.
+  function vehicle({ color, kind = 0 }) {
+    if (cars[color]?.kind !== kind) {
+      cars[color]?.dispose();
+      cars[color] = new Car(color, kind, flare);
+      scene.add(cars[color].group);
+    }
+    return cars[color];
+  }
+  // Apparence d’un obstacle selon le lieu : méduse, oursin, astéroïde…
+  const skin = (type) => skins[track]?.[type] ?? type;
+
+  function place(o, t, z, x, road, dy = 0) {
+    const p = at(t, z, x, road);
     o.position.set(p.x, p.y + dy, p.z);
     o.rotation.order = "YXZ";
     o.rotation.y = -p.yaw;
-    o.rotation.x = Math.atan((at(t, z + 2).y - at(t, z - 2).y) / 4);
+    o.rotation.x = Math.atan(node(t, z, road).slope);
     return p;
   }
 
@@ -276,11 +548,11 @@ function build(canvas) {
   function spot(t, c, lx, ly, lz) {
     const s = Math.sin(c.yaw),
       o = Math.cos(c.yaw),
-      p = at(t, c.z + lz * o - lx * s, c.x + lx * o + lz * s);
+      p = at(t, c.z + lz * o - lx * s, c.x + lx * o + lz * s, c.road);
     return { x: p.x, y: p.y + ly, z: p.z, floor: p.y, yaw: p.yaw + c.yaw };
   }
   const motion = (t, c, part = 1) => {
-    const yaw = at(t, c.z).yaw + c.yaw;
+    const yaw = at(t, c.z, c.x, c.road).yaw + c.yaw;
     return { x: Math.sin(yaw) * c.v * part, z: -Math.cos(yaw) * c.v * part };
   };
 
@@ -318,7 +590,18 @@ function build(canvas) {
       if (e.w !== "cone" && e.w !== "hole" && e.w !== "oil")
         car?.dent(e.x, e.z, e.p * 1.2);
       if (e.w === "barrier") {
-        fx.shatter(p, vel, ["#e2362a", "#f4f1e6", "#24242e"], 20, 0.42, 6);
+        fx.shatter(
+          p,
+          vel,
+          t === 3
+            ? ["#a8794a", "#6b4a2c", "#8a6238"]
+            : t === 4
+              ? ["#2f5ac0", "#c3c9d8", "#24242e"]
+              : ["#e2362a", "#f4f1e6", "#24242e"],
+          20,
+          0.42,
+          6,
+        );
         fx.sparks(p, vel, 14, 5, "#ffb04a");
       }
       if (e.w === "rock") {
@@ -367,6 +650,13 @@ function build(canvas) {
         8,
       );
     }
+    if (e.kind === "boost")
+      for (let i = 0; i < 12; i++)
+        fx.flame(
+          spot(t, c, (Math.random() - 0.5) * 2.4, 0.2, -1 - Math.random() * 2),
+          motion(t, c, 0.8),
+          { size: 0.9, tint: "#c2ff30", life: 0.35 },
+        );
     if (e.kind === "pick" && mine)
       for (let i = 0; i < 10; i++)
         fx.flame(
@@ -390,8 +680,8 @@ function build(canvas) {
   function launch(e, s, c) {
     const item = s.items.find((o) => o.id === e.i);
     if (!item || flying.length > 14) return;
-    const o = models[item.type].clone(),
-      p = at(s.track, item.z, position(item, s.t)),
+    const o = models[skin(item.type)].clone(),
+      p = at(s.track, item.z, position(item, s.t), item.road),
       v = motion(s.track, c, 1.05);
     o.position.set(p.x, p.y, p.z);
     scene.add(o);
@@ -420,10 +710,35 @@ function build(canvas) {
         (c.brake && c.v > 24) ||
         Math.abs(c.spin) > 1.1,
       launchSmoke = c.stall && c.v < 20;
+    if (t === 3 && c.v > 6 && chance(8 + c.v * 0.35))
+      fx.puff(
+        spot(
+          t,
+          c,
+          (Math.random() - 0.5) * 1.6,
+          0.3 + Math.random() * 0.4,
+          -2.2,
+        ),
+        motion(t, c, 0.25),
+        {
+          size: 0.32,
+          tint: "#d8fbff",
+          alpha: 0.5,
+          life: 1.3,
+          grow: 0.8,
+          rise: 2,
+        },
+      );
+    if (t === 4 && c.v > 6 && chance(26))
+      fx.flame(
+        spot(t, c, (Math.random() < 0.5 ? -1 : 1) * 0.94, 0.12, -1.5),
+        motion(t, c, 0.7),
+        { size: 0.6, tint: "#6fd8ff", life: 0.22 },
+      );
     if (sliding || launchSmoke)
       for (const x of [-0.94, 0.94]) {
         const p = spot(t, c, x, 0.035, -1.44);
-        if (sliding && c.v > 8) fx.skid(c.id + x, p, p.yaw);
+        if (sliding && c.v > 8 && t < 3) fx.skid(c.id + x, p, p.yaw);
         if (chance(34))
           fx.puff({ ...p, y: p.y + 0.25 }, motion(t, c, 0.35), {
             size: 0.95,
@@ -461,13 +776,18 @@ function build(canvas) {
         },
       );
     if (c.nitro)
-      for (const x of [-0.78, 0.78])
-        fx.flame(spot(t, c, x, 0.3, -2.45), motion(t, c, 0.94), {
+      for (const x of [-car.exhaust[0], car.exhaust[0]])
+        fx.flame(spot(t, c, x, car.exhaust[1], -2.45), motion(t, c, 0.94), {
           size: 1.05,
           tint: c.turbo ? "#ffb347" : "#4fd0ff",
           life: 0.11,
         });
-    if (t !== 1 && Math.abs(c.x) > 5.9 && c.v > 25 && chance(18)) {
+    if (
+      (t === 0 || t === 2) &&
+      Math.abs(c.x) > half(t, c.z, c.road) - 2.3 &&
+      c.v > 25 &&
+      chance(18)
+    ) {
       const x = Math.sign(c.x) * 0.95;
       fx.puff(spot(t, c, x, 0.2, -1.6), motion(t, c, 0.3), {
         size: 1.1,
@@ -545,7 +865,7 @@ function build(canvas) {
     return (auras[i] = { g, shell, ring });
   }
 
-  function view(s, me, t, dt, now, w, h) {
+  function view(s, me, t, dt, now, w, h, garage) {
     const aspect = w / h;
     camera.aspect = aspect;
     camera.clearViewOffset();
@@ -559,8 +879,9 @@ function build(canvas) {
       drop = drop * blur + (me.brake ? 1 : 0) * (1 - blur);
       camera.fov = 63 - wide + me.v * 0.12 + kick * 7;
       const back = 7.7 + kick * 0.9 - drop * 0.7,
-        a = at(t, me.z - back, clamp(me.x * 0.9 - sway, -7.4, 7.4)),
-        b = at(t, me.z + 13, me.x * 0.82 + sway * 0.6);
+        edge = half(t, me.z, me.road) - 0.8,
+        a = at(t, me.z - back, clamp(me.x * 0.9 - sway, -edge, edge), me.road),
+        b = at(t, me.z + 13, me.x * 0.82 + sway * 0.6, me.road);
       const n = now * 0.001,
         j = shake * shake * 0.5 + (me.scrape ? 0.018 : 0) + kick * 0.012;
       camera.position.set(
@@ -571,15 +892,19 @@ function build(canvas) {
       camera.lookAt(b.x, b.y - 0.95, b.z);
       camera.rotateZ(-me.steer * 0.026 + Math.sin(n * 57) * j * 0.07);
     } else {
-      const focus = at(t, 115, 0),
-        v = at(t, 115 - 6.1, 4.15);
-      camera.fov = 38;
+      const focus = at(t, STAND, 0),
+        // Au garage, la caméra tourne lentement autour de la voiture.
+        a = garage ? now * 0.00035 : 0,
+        v = garage
+          ? at(t, STAND - Math.cos(a) * 7.2, Math.sin(a) * 6.8)
+          : at(t, STAND - 6.1, 4.15);
+      camera.fov = garage ? 42 : 38;
       camera.position.set(
         v.x,
-        focus.y + 1.42 + Math.sin(now * 0.0004) * 0.06,
+        focus.y + (garage ? 2 : 1.42) + Math.sin(now * 0.0004) * 0.06,
         v.z,
       );
-      camera.lookAt(focus.x, focus.y + 0.62, focus.z);
+      camera.lookAt(focus.x, focus.y + 0.72, focus.z);
       camera.setViewOffset(w, h, -w * 0.21, -h * 0.05, w, h);
     }
     camera.updateProjectionMatrix();
@@ -596,7 +921,7 @@ function build(canvas) {
     }
   }
 
-  function draw(s, { id, color, track: chosen, dt, now }) {
+  function draw(s, { id, color, kind, garage, track: chosen, dt, now }) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return;
@@ -638,12 +963,14 @@ function build(canvas) {
     const lineup = s?.cars ?? [
       {
         color,
+        kind,
         x: 0,
-        z: 115,
+        z: STAND,
+        road: 0,
         yaw: 0,
         v: 0,
         dx: 0,
-        steer: -0.55,
+        steer: garage ? 0 : -0.55,
         hp: 100,
         spin: 0,
       },
@@ -652,16 +979,12 @@ function build(canvas) {
       if (s?.survival && c.done && c !== me) continue;
       const gap = me ? c.z - me.z : 0;
       if (gap < -9 || gap > 230) continue;
-      const car = (cars[c.color] ??= (() => {
-        const made = new Car(c.color, flare);
-        scene.add(made.group);
-        return made;
-      })());
+      const car = vehicle(c);
       car.group.visible = true;
-      place(car.group, t, c.z, c.x, 0.015);
+      place(car.group, t, c.z, c.x, c.road, 0.015);
       car.group.rotation.y -= c.yaw;
-      car.update(c, s ? dt : 0);
-      car.beam.visible = t !== 2;
+      car.update(c, s ? dt : 0, now, t === 4);
+      car.beam.visible = t !== 2 && !garage;
       car.pool.visible = gap < 70;
       if (c.shield || c.wave) {
         const a = aura(c.color);
@@ -692,7 +1015,7 @@ function build(canvas) {
 
     // Objets visibles devant le joueur, repris dans une réserve de modèles.
     let count = 0;
-    const show = (type, z, x, dy = 0) => {
+    const show = (type, z, x, road, dy = 0) => {
       let o = pool[count];
       if (o?.name !== type) {
         if (o) scene.remove(o);
@@ -702,7 +1025,7 @@ function build(canvas) {
       }
       count++;
       o.visible = true;
-      place(o, t, z, x, dy);
+      place(o, t, z, x, road, dy);
       return o;
     };
     if (s && me) {
@@ -711,9 +1034,10 @@ function build(canvas) {
         if (o.z > me.z + 185) break;
         if (s.gone?.[o.id]) continue;
         const m = show(
-          o.type === "power" ? "power" + o.p : o.type,
+          o.type === "power" ? "power" + o.p : skin(o.type),
           o.z,
           position(o, s.t),
+          o.road,
           o.type === "power" ? 0.12 + 0.1 * Math.sin(s.t * 4 + o.x) : 0,
         );
         if (o.type === "tyre") m.rotation.y += Math.cos(s.t * 2 + o.z) * 1.5;
@@ -721,9 +1045,9 @@ function build(canvas) {
       }
       for (const o of s.shots) {
         if (o.z < me.z - 12 || o.z > me.z + 185) continue;
-        show(o.p ? "mine" : "shot", o.z, o.x);
+        show(o.p ? "mine" : "shot", o.z, o.x, o.road);
         if (!o.p && Math.random() < 60 * dt) {
-          const p = at(t, o.z - 0.8, o.x);
+          const p = at(t, o.z - 0.8, o.x, o.road);
           fx.puff(
             { ...p, y: p.y + 0.7 },
             { x: 0, z: 0 },
@@ -757,10 +1081,10 @@ function build(canvas) {
       }
     }
 
-    view(s, me, t, dt, now, w, h);
+    view(s, me, t, dt, now, w, h, garage);
     // Au menu, un éclairage plus franc montre la vraie couleur de la peinture.
     hemi.intensity = city.mood.sky[2] * (me ? 1 : 1.7);
-    city.update(now / 1000, camera);
+    city.update(now / 1000, dt, camera);
     fx.update(
       s ? dt : 0,
       renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360)),
@@ -771,6 +1095,9 @@ function build(canvas) {
 
   return {
     draw,
+    get track() {
+      return track;
+    },
     info: () => ({ ...renderer.info.render, scale: quality.scale, frame }),
     destroy() {
       city?.dispose();
