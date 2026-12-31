@@ -72,46 +72,61 @@ export const garage = [
   },
 ];
 
-// Aides à la conduite, de la plus libre à la plus assistée.
-//   follow part du virage suivie toute seule   turn force du volant
-//   back   retour en ligne droite              spin effet des chocs sur le cap
+// Aides à la conduite, de la plus libre à la plus assistée. Aucune ne conduit
+// à la place du joueur, et moins on est aidé, plus la voiture va vite.
+//   follow part du virage suivie toute seule   turn  force du volant
+//   back   retour en ligne droite              spin  effet des chocs sur le cap
 //   guard  retenue avant la glissière          soft  coût des contacts
+//   speed  vitesse maximale
 export const aids = [
   {
     name: "Libre",
-    follow: 0.12,
-    turn: 1.08,
-    back: 2,
+    follow: 0,
+    turn: 1.12,
+    back: 1.9,
     spin: 1,
     guard: 0,
-    soft: 1,
+    soft: 1.1,
+    speed: 1.03,
   },
   {
     name: "Normale",
-    follow: 0.62,
-    turn: 0.98,
-    back: 2.7,
-    spin: 0.6,
-    guard: 0.5,
-    soft: 0.75,
+    follow: 0.45,
+    turn: 1.02,
+    back: 2.4,
+    spin: 0.7,
+    guard: 0.3,
+    soft: 0.85,
+    speed: 1,
   },
   {
     name: "Assistée",
-    follow: 0.94,
-    turn: 0.86,
-    back: 3.3,
-    spin: 0.3,
-    guard: 1,
-    soft: 0.5,
+    follow: 0.68,
+    turn: 0.94,
+    back: 2.8,
+    spin: 0.55,
+    guard: 0.5,
+    soft: 0.8,
+    speed: 0.97,
   },
 ];
+// Les adversaires tiennent la route comme des pilotes confirmés.
+const pro = {
+  follow: 0.94,
+  turn: 0.86,
+  back: 3.3,
+  spin: 0.45,
+  guard: 1,
+  soft: 0.5,
+  speed: 1,
+};
 // Douceur de la direction : vitesse de réponse et amplitude.
 export const feels = [
   { name: "Douce", rate: 5.5, gain: 0.8 },
   { name: "Normale", rate: 8, gain: 1 },
   { name: "Vive", rate: 11, gain: 1.15 },
 ];
-const aidOf = (c) => aids[c.aid] ?? aids[1];
+const aidOf = (c) => (c.bot ? pro : (aids[c.aid] ?? aids[1]));
 
 // Vitesse que la voiture tient dans un virage de courbure k.
 export const cornerSpeed = (c, k) => {
@@ -172,9 +187,10 @@ export function drive(c, input, s, dt, emit = () => {}) {
 
   // Moteur : couple fort à bas régime, qui s’épuise vers la vitesse maximale.
   const top =
-    (s.survival ? Math.min(68, 40 + Math.max(0, s.t) * 0.24) : TOP_SPEED) *
+    (s.survival ? Math.min(70, 42 + Math.max(0, s.t) * 0.3) : TOP_SPEED) *
       (s.tempo ?? 1) *
-      spec.speed +
+      spec.speed *
+      aid.speed +
     (c.nitro ? NITRO_SPEED : 0) +
     (c.draft || 0) * 4 +
     (c.pace || 0);
@@ -265,7 +281,7 @@ function rail(c, width, aid, dt, emit) {
     rz = nose * HALF_L * Math.cos(c.yaw),
     speed = (c.dx + c.spin * rz) * side;
   c.scrape = 0.12;
-  c.v = Math.max(0, c.v - Math.max(0, c.v - 14) * 0.42 * aid.soft * dt);
+  c.v = Math.max(0, c.v - Math.max(0, c.v - 14) * 0.7 * aid.soft * dt);
   if (speed <= 0) return;
   const j = ((speed > 3 ? 1.32 : 1) * speed) / (1 + (rz * rz) / INERTIA);
   c.dx -= side * j;

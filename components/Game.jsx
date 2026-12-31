@@ -43,14 +43,14 @@ export default function Game() {
     [track, setTrack] = useState(0),
     [color, setColor] = useState(0),
     [kind, setKind] = useState(0),
-    [aid, setAid] = useState(2),
-    [feel, setFeel] = useState(0),
+    [aid, setAid] = useState(1),
+    [feel, setFeel] = useState(1),
     [name, setName] = useState(""),
     [code, setCode] = useState(""),
     [room, setRoom] = useState(null),
     [hud, setHud] = useState(null),
     [survival, setSurvival] = useState(false),
-    [level, setLevel] = useState(0),
+    [level, setLevel] = useState(1),
     [error, setError] = useState(""),
     [status, setStatus] = useState("ok"),
     [sound, setSound] = useState(true),
@@ -94,7 +94,7 @@ export default function Game() {
     ref.current = c;
     setClient(c);
     setName(store.get("pilot", ""));
-    setLevel(store.get("level", 0));
+    setLevel(store.get("niveau", 1));
     setSound(c.sound.on);
     setMusic(c.sound.music);
     setVibrate(c.vibrate);
@@ -237,7 +237,7 @@ export default function Game() {
   ];
   const chooseLevel = (n) => {
     setLevel(n);
-    store.set("level", n);
+    store.set("niveau", n);
   };
   const shared = { track, change, survival, setSurvival, error, close: home };
 
@@ -382,8 +382,8 @@ export default function Game() {
           </section>
           <section>
             <p>
-              Assistée : la voiture suit la route, tu choisis ta voie. Libre :
-              tu tiens chaque virage toi-même.
+              Moins tu es aidé, plus la voiture va vite. Libre : tu tiens chaque
+              virage toi-même.
             </p>
             <p>Les vibrations fonctionnent sur Android, pas sur iPhone.</p>
             <button className="cta" onClick={() => open("home")}>

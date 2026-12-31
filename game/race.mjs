@@ -53,44 +53,65 @@ export const TICK = 1 / 60;
 
 // tempo : vitesse générale, pace : écart de vitesse des adversaires,
 // push et ease : rattrapage, harm : dégâts subis par le joueur, miss : part
-// d’obstacles mal vus, delay : temps moyen avant un tir, trap et pair :
-// probabilité d’un obstacle, puis d’un second à côté.
+// d’obstacles mal vus, delay : temps moyen avant un tir, block : envie de
+// fermer la porte au joueur, trap, pair et rows : probabilité d’un obstacle,
+// d’un second à côté, et nombre de rangées entre deux lignes de pouvoirs.
 export const levels = [
   {
     name: "Facile",
-    tempo: 0.86,
-    pace: -4.3,
-    push: 3,
-    ease: 4,
-    harm: 0.35,
-    miss: 0.2,
-    delay: 9,
-    trap: 0.7,
-    pair: 0.08,
-  },
-  {
-    name: "Normal",
-    tempo: 0.94,
-    pace: -3,
+    tempo: 0.92,
+    pace: -3.4,
     push: 3,
     ease: 3,
     harm: 0.55,
-    miss: 0.1,
-    delay: 5.5,
-    trap: 0.9,
-    pair: 0.22,
+    miss: 0.14,
+    delay: 7,
+    block: 0,
+    trap: 0.8,
+    pair: 0.15,
+    rows: 1,
+  },
+  {
+    name: "Normal",
+    tempo: 1,
+    pace: -3.7,
+    push: 3.5,
+    ease: 3.2,
+    harm: 0.6,
+    miss: 0.07,
+    delay: 4.5,
+    block: 0.2,
+    trap: 0.95,
+    pair: 0.35,
+    rows: 1,
   },
   {
     name: "Difficile",
-    tempo: 1,
-    pace: -2,
+    tempo: 1.07,
+    pace: -3.4,
     push: 3.5,
-    ease: 2,
+    ease: 3,
+    harm: 0.72,
+    miss: 0.03,
+    delay: 3,
+    block: 0.45,
+    trap: 0.9,
+    pair: 0.45,
+    rows: 2,
+  },
+  {
+    name: "Expert",
+    tempo: 1.14,
+    pace: -2.8,
+    push: 4,
+    ease: 2.4,
     harm: 0.8,
-    miss: 0.04,
-    delay: 3.4,
+    miss: 0.01,
+    delay: 2.2,
+    block: 0.7,
     trap: 1,
-    pair: 0.4,
+    pair: 0.6,
+    rows: 2,
   },
 ];
 
@@ -117,7 +138,7 @@ export function generate({ seed, track = 0, level = 1 }, from, to, first = 0) {
   const rand = () =>
       (n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296,
     items = [],
-    { trap, pair } = levels[level] ?? levels[1];
+    { trap, pair, rows } = levels[level] ?? levels[1];
   const add = (z, x, type, road, more) => {
     if (z < to - 25) items.push({ z, x, type, road, ...more });
   };
@@ -173,7 +194,9 @@ export function generate({ seed, track = 0, level = 1 }, from, to, first = 0) {
     const next = forkAhead(track, z, 130),
       room = next ? next.from - wrap(z) : 999;
     if (room > 100) {
-      if (rand() < trap) hurdles(z + 62, 0, wide, rand() < pair ? 2 : 1);
+      for (let i = 0; i < rows; i++)
+        if (rand() < trap)
+          hurdles(z + 62 + i * 38, 0, wide, rand() < pair ? 2 : 1);
       if (rand() < 0.4) add(z + 30, wide[Math.floor(rand() * 4)], "boost", 0);
     }
     z += Math.floor(122 + rand() * 40);
@@ -216,7 +239,7 @@ export function pilot(id, name, color, bot = false, setup = {}) {
     color,
     bot,
     kind: pick(setup.kind, garage, 0),
-    aid: pick(setup.aid, aids, 2),
+    aid: pick(setup.aid, aids, 1),
     feel: pick(setup.feel, feels, 1),
     road: 0,
     x: 0,
@@ -303,7 +326,7 @@ function damage(s, c, amount, label, emit) {
   if (c.shield || c.done || amount < 0.5) return;
   // En survie les dégâts sont définitifs : ils sont adoucis d’autant.
   const scale =
-    ((c.bot ? 0.8 : levels[s.level].harm) * (s.survival ? 0.6 : 1)) /
+    ((c.bot ? 0.8 : levels[s.level].harm) * (s.survival ? 0.5 : 1)) /
     garage[c.kind].armor;
   c.hp = Math.max(0, c.hp - amount * scale);
   if (label) notify(c, label);
@@ -383,7 +406,17 @@ function autopilot(s, c, dt) {
     if (split) c.way ??= Math.random() < 0.5 ? 1 : 2;
     else c.way = undefined;
     const reach = half(s.track, c.z + 12, c.road) - 2.2,
-      from = seek(s.items, c.z + 3);
+      from = seek(s.items, c.z + 3),
+      chaser =
+        c.bot &&
+        s.cars.find(
+          (b) =>
+            !b.bot &&
+            !b.done &&
+            b.road === c.road &&
+            c.z - b.z > 5 &&
+            c.z - b.z < 30,
+        );
     let best = Infinity;
     for (let i = 0; i <= 10; i++) {
       const x = reach * (i / 5 - 1);
@@ -391,6 +424,8 @@ function autopilot(s, c, dt) {
         Math.abs(x - c.x) * 0.5 +
         Math.abs(x - ((c.color % 4) - 1.5) * (c.road ? 1.5 : 2.4)) * 0.12 -
         x * clamp(ahead(26) * 40, -0.5, 0.5);
+      // Au départ, chacun garde sa ligne le temps que le peloton s’étire.
+      if (s.t < 4) cost += 1.2 * Math.abs(x - ((c.slot % 4) - 1.5) * 3.6);
       if (split) cost += 5 * Math.abs(x - shift(c.way));
       for (let j = from; j < s.items.length; j++) {
         const o = s.items[j],
@@ -409,10 +444,17 @@ function autopilot(s, c, dt) {
           cost += 13 * (1 - far / 90);
       }
       for (const b of s.cars) {
-        const far = b.z - c.z;
-        if (b === c || b.done || far < 1 || far > 26 || b.v > c.v + 2) continue;
-        if (Math.abs(c.x + gapX(c, b) - x) < 2.5) cost += 7 * (1 - far / 32);
+        const far = b.z - c.z,
+          aside = Math.abs(far) < 6;
+        if (b === c || b.done || far < -6 || far > 26) continue;
+        if (!aside && b.v > c.v + 2) continue;
+        // Ni dans la voiture de devant, ni dans celle d’à côté.
+        const gap = Math.abs(c.x + gapX(c, b) - x);
+        if (gap < 2.7) cost += aside ? 9 : 7 * (1 - far / 32);
       }
+      // Un joueur arrive derrière : on se place devant lui.
+      if (chaser)
+        cost += level.block * 1.1 * Math.abs(c.x + gapX(c, chaser) - x);
       for (const shot of s.shots)
         if (
           shot.p &&
@@ -474,7 +516,11 @@ function autopilot(s, c, dt) {
   return {
     dir: hold(c, k, clamp((c.lane - c.x) * 0.05, -0.2, 0.2)),
     brake,
-    nitro: s.level > 0 && !brake && Math.abs(ahead(30)) < 0.006 && c.boost > 25,
+    nitro:
+      s.level > 0 &&
+      !brake &&
+      Math.abs(ahead(30)) < 0.004 + s.level * 0.003 &&
+      c.boost > 30 - s.level * 8,
     fire: shot,
   };
 }
@@ -553,14 +599,19 @@ export function step(s, inputs, dt = TICK) {
   }
   advance(s, dt, emit);
 
-  // Survie : passé 45 s, les moteurs surchauffent de plus en plus. Les pouvoirs
-  // ramassés rendent un peu d’état.
-  if (s.survival && s.t > 45)
-    for (const c of live)
-      if (!c.done) {
-        c.hp -= (s.t - 45) * 0.022 * dt;
-        if (c.hp <= 0) wreck(s, c, emit);
-      }
+  // Survie : traîner derrière ne protège pas. Le dernier surchauffe dès 12 s et,
+  // passé 45 s, tout le monde chauffe de plus en plus. Les pouvoirs ramassés
+  // rendent un peu d’état.
+  if (s.survival && s.t > 12) {
+    const racers = live.filter((c) => !c.done),
+      last = racers.reduce((a, b) => (b.z < a.z ? b : a), racers[0]);
+    for (const c of racers) {
+      const late = c === last && racers.length > 1;
+      c.hp -= ((late ? 2.4 : 0) + Math.max(0, s.t - 45) * 0.022) * dt;
+      if (late && !c.bot && !c.flash) notify(c, "Dernier : accélère !");
+      if (c.hp <= 0) wreck(s, c, emit);
+    }
+  }
 
   // Deux passes : un choc peut pousser une voiture contre une troisième.
   for (let pass = 0; pass < 2; pass++)

@@ -1,7 +1,6 @@
 // Chef d’orchestre côté navigateur : commandes, simulation, rendu, son, records.
 import {
   finish,
-  forkAhead,
   garage,
   medal,
   node,
@@ -34,14 +33,17 @@ export const store = {
   },
 };
 
+// Noms sous lesquels ces réglages sont conservés dans le navigateur.
+const SAVED = { aid: "aide", feel: "volant" };
+
 export class Client {
   state = null;
   link = null;
   id = "self";
   color = 0;
   kind = 0; // voiture choisie
-  aid = 2; // aide à la conduite
-  feel = 0; // douceur de la direction
+  aid = 1; // aide à la conduite
+  feel = 1; // douceur de la direction
   garage = false;
   track = 0;
   paused = false;
@@ -60,8 +62,8 @@ export class Client {
     this.sound.on = store.get("sound", true);
     this.sound.music = store.get("music", true);
     this.vibrate = store.get("vibrate", true);
-    this.aid = store.get("aid", 2);
-    this.feel = store.get("feel", 0);
+    this.aid = store.get(SAVED.aid, 1);
+    this.feel = store.get(SAVED.feel, 1);
     this.last = performance.now();
     this.listeners = [
       [window, "keydown", (e) => this.key(e, true)],
@@ -151,7 +153,7 @@ export class Client {
   // Aide et direction s’appliquent aussitôt, même en pleine course solo.
   tune(key, value) {
     this[key] = value;
-    store.set(key, value);
+    store.set(SAVED[key], value);
     const me = !this.link && this.state?.cars.find((c) => c.id === this.id);
     if (me) me[key] = value;
   }
@@ -446,7 +448,6 @@ export class Client {
       total: s.cars.length,
       survival: s.survival,
       missile: this.missile,
-      fork: me.road ? null : this.choice(s, me),
       hold: Math.max(0, this.hold),
       online: !!this.link,
       track: s.track,
@@ -454,12 +455,6 @@ export class Client {
         .filter((c) => !(s.survival && c.done))
         .map((c) => ({ id: c.id, z: c.z, color: c.color, road: c.road })),
     };
-  }
-
-  // Division en approche : noms des voies et côté vers lequel on se dirige.
-  choice(s, me) {
-    const f = s.t > 0 && forkAhead(s.track, me.z, 190);
-    return f && { names: f.names, perks: f.perks, side: me.x < 0 ? 0 : 1 };
   }
 
   // Record et médaille, enregistrés dès l’arrivée du joueur.
